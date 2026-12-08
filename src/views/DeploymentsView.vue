@@ -26,6 +26,16 @@ import DeploymentSelectShell from '../components/deployments/DeploymentSelectShe
 const dataStore = useDataStore();
 const toast = useToastStore();
 const { locale, t } = useI18n();
+function hasRuntimeUpdate(deployment) {
+  const installed = String(deployment.agent?.heartbeat?.runtimeVersion || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:\+[^\s]+)?$/);
+  const available = RUNTIME_VERSION.match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+  if (!installed || !available) return false;
+  for (let index = 1; index <= 3; index += 1) {
+    const difference = Number(available[index]) - Number(installed[index]);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
 const { profiles } = storeToRefs(dataStore);
 const tabs = computed(() => [
   { id: 'generator', label: t('deployments.tabs.generator') },
@@ -2317,6 +2327,7 @@ onBeforeUnmount(() => {
                 <span aria-hidden="true"> · </span><span data-testid="deployment-system-version">{{ compactSystemVersion(deployment) }}</span>
                 <span aria-hidden="true"> · </span><span data-testid="deployment-runtime-version">{{ t('deployments.record.runtimeCompact', { version: deployment.agent?.heartbeat?.runtimeVersion || t('common.unknown') }) }}</span>
               </p>
+              <span v-if="hasRuntimeUpdate(deployment)" data-testid="deployment-runtime-update" class="ml-1.5 inline-flex shrink-0 items-center rounded border border-red-500 px-1.5 text-xs leading-5 text-red-600 dark:border-red-400 dark:text-red-400" :title="t('deployments.record.runtimeUpdateHint', { version: RUNTIME_VERSION })">{{ t('deployments.record.runtimeUpdateAvailable') }}</span>
               <DeploymentInfoPopover
                 :open="deploymentInfoPopoverKey === deploymentInfoKey(deployment, 'system')"
                 :label="t('deployments.record.systemDetails')"
@@ -2360,11 +2371,11 @@ onBeforeUnmount(() => {
               <summary data-testid="deployment-remote-trigger" class="deploy-btn-neutral deploy-remote-trigger inline-flex min-h-9 list-none items-center border px-3 text-xs" :aria-disabled="!capabilities.features.remoteCommands" :aria-expanded="remoteMenuId === deployment.id" :title="!capabilities.features.remoteCommands ? t('deployments.remote.requiresD1') : deployment.agent?.online ? t('deployments.remote.online') : t('deployments.remote.offline')" @click="toggleRemoteMenu(deployment, $event)" @keydown.enter="toggleRemoteMenu(deployment, $event)" @keydown.space="toggleRemoteMenu(deployment, $event)">{{ t('deployments.remote.title') }}</summary>
               <div v-if="capabilities.features.remoteCommands" data-testid="deployment-remote-menu" class="absolute z-[60] mt-1 grid min-w-40 gap-1 rounded-lg border border-gray-200 bg-white p-2 shadow-xl dark:border-white/10 dark:bg-gray-900" :class="remoteMenuAlignment === 'left' ? 'left-0 right-auto' : 'left-auto right-0'">
                 <button type="button" data-testid="remote-update-config" class="deploy-btn-neutral min-h-9 border px-3 text-left text-xs" :disabled="!deployment.agent?.online || loading" @click="requestRemoteUpdateConfig(deployment)">{{ t('deployments.actions.plan') }}</button>
-                <button v-for="([action,label]) in visibleDeploymentActions" :key="`remote-${action}`" type="button" class="deploy-btn-neutral min-h-9 border px-3 text-left text-xs" :disabled="!deployment.agent?.online || loading" @click="generateRemoteCommand(deployment, action)">{{ t(label) }}</button>
+                <button v-for="([action,label]) in visibleDeploymentActions" :key="`remote-${action}`" type="button" class="deploy-btn-neutral min-h-9 border px-3 text-left text-xs" :disabled="!deployment.agent?.online || loading" @click="generateRemoteCommand(deployment, action)">{{ t(label) }}<span v-if="action === 'update-runtime' && hasRuntimeUpdate(deployment)" data-testid="remote-runtime-update-dot" role="img" :aria-label="t('deployments.record.runtimeUpdateAvailable')" :title="t('deployments.record.runtimeUpdateHint', { version: RUNTIME_VERSION })" class="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500 align-middle"></span></button>
               </div>
             </details>
             <template v-for="([action,label]) in (deployment.demo ? [] : visibleDeploymentActions.filter(([item]) => item !== 'uninstall'))" :key="action">
-              <button type="button" class="min-h-9 border px-3 text-xs deploy-btn-neutral" :disabled="deployment.migrationRequired" @click="generateActionCommand(deployment, action)">{{ t(label) }}</button>
+              <button type="button" class="min-h-9 border px-3 text-xs deploy-btn-neutral" :disabled="deployment.migrationRequired" @click="generateActionCommand(deployment, action)">{{ t(label) }}<span v-if="action === 'update-runtime' && hasRuntimeUpdate(deployment)" data-testid="list-runtime-update-dot" role="img" :aria-label="t('deployments.record.runtimeUpdateAvailable')" :title="t('deployments.record.runtimeUpdateHint', { version: RUNTIME_VERSION })" class="ml-1.5 inline-block h-2 w-2 rounded-full bg-red-500 align-middle"></span></button>
             </template>
             <button data-testid="deployment-operation-history" type="button" class="deploy-btn-neutral min-h-9 border px-3 text-xs" :disabled="loading" @click="openOperationsModal(deployment)">{{ t('deployments.operationHistory.open') }}</button>
             <button v-if="!deployment.demo && visibleDeploymentActions.find(([action]) => action === 'uninstall')" type="button" class="deploy-btn-danger min-h-9 border border-red-200 px-3 text-xs text-red-600" :disabled="deployment.migrationRequired" @click="generateActionCommand(deployment, 'uninstall')">{{ t('deployments.actions.uninstall') }}</button>

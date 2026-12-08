@@ -18,6 +18,7 @@ vi.mock('../../src/lib/deployments.js', () => ({
 }));
 
 import DeploymentsView from '../../src/views/DeploymentsView.vue';
+import { RUNTIME_VERSION } from '../../src/constants/deployment-options.js';
 import { checkDeploymentEdgePermissions, createDeployment, createDeploymentCommand, createRemoteDeploymentCommand, deleteDeployment, getDeploymentTemplate, listDeploymentChainSources, listDeploymentOperations, listDeployments, previewDeploymentChainSource, probeDeploymentEdge, restoreDeploymentSource, saveDeploymentDefaults } from '../../src/lib/deployments.js';
 import { useDataStore } from '../../src/stores/useDataStore.js';
 import { createI18n } from '../../src/i18n/index.js';
@@ -1622,6 +1623,20 @@ describe('TSub Proxy simplified deployment generator', { timeout: 15_000 }, () =
     await wrapper.findAll('button').find(button => button.text() === '诊断').trigger('click');
     await flushPromises();
     expect(document.querySelector('[data-testid="deployment-operation-command-dialog"]')).toBeNull();
+  });
+
+  it.each([['1.0.9', true], [RUNTIME_VERSION, false], ['99.0.0', false], ['', false], ['unknown', false]])('shows a Runtime update badge only for older known versions: %s', async (runtimeVersion, visible) => {
+    listDeployments.mockResolvedValue({ success: true, data: [{ id: 'runtime-badge', name: 'Runtime badge', schemaVersion: 2, status: 'succeeded', agent: { heartbeat: { runtimeVersion } }, configSummary: { runtime: { core: 'sing-box' }, protocols: [] } }] });
+    wrapper = mountView();
+    await flushPromises();
+    await wrapper.findAll('button').find(button => button.text() === '部署记录').trigger('click');
+    await flushPromises();
+    const badge = wrapper.find('[data-testid="deployment-runtime-update"]');
+    expect(badge.exists()).toBe(visible);
+    if (visible) {
+      expect(badge.text()).toBe('有新版本');
+      expect(badge.attributes('title')).toContain(RUNTIME_VERSION);
+    }
   });
 
   it('loads configuration from the remote menu and saves it directly to the online agent', async () => {
