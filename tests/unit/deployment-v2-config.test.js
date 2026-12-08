@@ -11,6 +11,23 @@ const inbound = (overrides = {}) => ({
 });
 
 describe('schemaVersion 2 compiler', () => {
+  it.each([
+    [{ ipv4: true, ipv6: false }, {}, ['198.51.100.20']],
+    [{ ipv4: false, ipv6: true }, {}, ['2001:db8::20']],
+    [{ ipv4: true, ipv6: true }, {}, ['198.51.100.20', '2001:db8::20']],
+    [{ ipv4: false, ipv6: true }, { ipv4: '203.0.113.10' }, ['203.0.113.10', '2001:db8::20']],
+    [{ ipv4: true, ipv6: false }, { ipv6: '2001:db8::10' }, ['198.51.100.20', '2001:db8::10']]
+  ])('resolves each automatic family independently in manual mode', (autoAddresses, manualAddresses, hosts) => {
+    const config = resolveV2Config({ inbounds: [{ protocol: 'vless', port: 443 }], subscription: { addressVersion: 2, addressMode: 'manual', hostname: 'manage.example.com', autoAddresses, manualAddresses } });
+    const resolved = resolveBootstrapConfig(config, '', { ipv4: '198.51.100.20', ipv6: '2001:db8::20' });
+    const nodes = compileNodeUrls(resolved);
+    expect(nodes).toHaveLength(hosts.length);
+    hosts.forEach((host, index) => expect(nodes[index]).toContain(`@${host.includes(':') ? `[${host}]` : host}:443`));
+    expect(resolved.subscription.hostname).toBe('manage.example.com');
+    expect(compileNodeUrls(resolveBootstrapConfig(resolved, '', {}))).toEqual(nodes);
+    if (autoAddresses.ipv6) expect(() => resolveBootstrapConfig(config, '', { ipv4: '198.51.100.20' })).toThrow(/IPv6/);
+    if (autoAddresses.ipv4) expect(() => resolveBootstrapConfig(config, '', { ipv6: '2001:db8::20' })).toThrow(/IPv4/);
+  });
   it.each(['vless', 'vmess', 'trojan', 'hysteria2', 'tuic', 'anytls', 'shadowsocks', 'socks5', 'naive'])('publishes manual IPv6 consistently for %s', protocol => {
     const config = resolveV2Config({ inbounds: [{ protocol, port: 51231, tls: { certificatePath: '/cert.pem', keyPath: '/key.pem' } }], certificate: { mode: 'existing' }, subscription: {
       addressVersion: 2, addressMode: 'manual', hostname: 'manage.example.com', manualAddresses: { ipv6: '[2001:db8::10]' }

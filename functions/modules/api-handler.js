@@ -8,6 +8,7 @@ import { getCookieSecret, getAdminCredentialMetadata, saveAdminCredentials, rese
 import { authMiddleware, handleLogin, handleLogout, createUnauthorizedResponse } from './auth-middleware.js';
 import { sendTgNotification, checkAndNotify } from './notifications.js';
 import { clearAllNodeCaches } from '../services/node-cache-service.js';
+import { hasProfileIdentifierConflict } from './profile-identifiers.js';
 import { buildSubscriptionNodeCacheKey } from '../services/subscription-service.js';
 import { maybeRunScheduledTasks } from './scheduled-task-runner.js';
 
@@ -411,6 +412,9 @@ export async function handleTsubsSave(request, env) {
         }
 
         if (Array.isArray(finalProfiles)) {
+            if (hasProfileIdentifierConflict(finalProfiles)) {
+                return createJsonResponse({ success: false, message: '自定义 ID 与其他订阅标识冲突' }, 409);
+            }
             finalProfiles = finalProfiles.map((p, index) => ({
                 ...normalizeProfile(p),
                 sortIndex: index

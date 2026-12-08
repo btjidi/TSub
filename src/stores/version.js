@@ -11,9 +11,10 @@ export const useVersionStore = defineStore('version', () => {
     const showUpdateNotice = ref(false);
     const upstreamRepo = 'btjidi/TSub';
 
-    const localChangelog = `**TSub 1.0.18**
-- 修复 sing-box 链式 Reality 上游缺少 uTLS 客户端配置导致配置校验失败。
-- Reality 上游默认使用 Chrome 指纹，并保留来源节点提供的客户端指纹。`;
+    const localChangelog = `**TSub Proxy v1.0.19**
+- 手动协议 IP 支持按 IPv4、IPv6 独立自动获取服务器地址。
+- 协议 IP 与服务端对接地址分离，同步节点刷新地址并保留手动设置。
+- 修复自定义订阅 ID 保存后旧链接仍可访问的问题。`;
 
     // --- Getters ---
     const hasUpdate = computed(() => {

@@ -42,6 +42,21 @@ function createRequest(path, { method = 'GET', body } = {}) {
 }
 
 describe('external profiles and preview handlers', () => {
+  it('rotates only the public identifier, clears caches, and rejects collisions', async () => {
+    const env = createEnv({ profiles: [{ id: 'stable', customId: 'old', name: 'Main', enabled: true }, { id: 'other', customId: 'taken', name: 'Other', enabled: true }] });
+    await env.TSUB_KV.put('node_cache_profile_old', JSON.stringify({ nodes: 'cached' }));
+    await env.TSUB_KV.put('node_cache_profile_new', JSON.stringify({ nodes: 'cached' }));
+    const result = await handleApiRequest(createRequest('/profiles/stable', { method: 'PATCH', body: { customId: 'new' } }), env);
+    expect(result.status).toBe(200);
+    expect((await result.json()).data).toMatchObject({ id: 'stable', customId: 'new' });
+    expect(await env.TSUB_KV.get('node_cache_profile_old')).toBeNull();
+    expect(await env.TSUB_KV.get('node_cache_profile_new')).toBeNull();
+    expect((await handleApiRequest(createRequest('/profiles/stable'), env)).status).toBe(200);
+    for (const customId of ['taken', 'other']) {
+      expect((await handleApiRequest(createRequest('/profiles/stable', { method: 'PATCH', body: { customId } }), env)).status).toBe(409);
+      expect((await handleApiRequest(createRequest('/profiles', { method: 'POST', body: { name: 'Duplicate', customId } }), env)).status).toBe(409);
+    }
+  });
   it('maps internal profile fields to external dto fields', async () => {
     const env = createEnv({
       profiles: [

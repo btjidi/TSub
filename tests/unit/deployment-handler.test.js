@@ -448,6 +448,22 @@ describe('TSub V2 deployment handler', () => {
     expect(nodes[1]).toContain('@[2001:db8::20]:51231');
   });
 
+  it('retains the last detected address when a manual-mode automatic probe fails', async () => {
+    const env = createEnv();
+    const created = await handleDeploymentsRequest(jsonRequest('/deployments', 'POST', { name: 'Mixed', config: config({ subscription: { addressVersion: 2, hostname: 'server.example.com', addressMode: 'manual', manualAddresses: { ipv4: '198.51.100.30' }, autoAddresses: { ipv6: true } } }) }), env, '/deployments');
+    const body = await created.json();
+    const deployments = env.TSUB_KV.dump('tsub_deployments_v2');
+    deployments[0].resolvedAddresses = { ipv6: '2001:db8::20' };
+    await env.TSUB_KV.put('tsub_deployments_v2', JSON.stringify(deployments));
+    const token = bearerFromCommand(body.data.command);
+    const response = await handleDeployBootstrap(new Request('https://tsub.example/api/deploy/bootstrap', { headers: { Authorization: `Bearer ${token}` } }), env);
+    expect(response.status).toBe(200);
+    const nodes = atob(configValue(await response.text(), 'nodes_b64')).split('\n');
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]).toContain('@198.51.100.30:443');
+    expect(nodes[1]).toContain('@[2001:db8::20]:443');
+  });
+
   it('accepts authenticated node-side public address probes and rejects private addresses', async () => {
     const env = createEnv();
     const created = await handleDeploymentsRequest(jsonRequest('/deployments', 'POST', { name: 'Node probe', config: config() }), env, '/deployments');

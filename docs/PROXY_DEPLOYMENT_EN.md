@@ -10,7 +10,7 @@ TSub Proxy is an independent POSIX `/bin/sh` runtime. The controller stores no S
 
 Public Node Address controls server integration and local HTTP subscription access; it does not change the Agent controller URL. Protocol and Subscription IP independently controls direct node connection addresses in subscription content. Both settings can be populated.
 
-Manual IP reveals separate IPv4 and IPv6 inputs. Enter at least one; both generate dual-stack nodes. Domains, URLs and ports are rejected; brackets around IPv6 are accepted. Missing manual address families are not detected automatically. Other modes use detected server addresses and ignore retained manual inputs.
+Manual IP reveals separate IPv4 and IPv6 inputs, each with an independent Auto-detect checkbox, off by default. Checking it disables but retains the input and uses the server's detected address. Enter an address or enable detection for at least one family; manual IPv4 and automatic IPv6 can be combined. Empty, unchecked families produce no nodes. Domains, URLs and ports are rejected; IPv6 brackets are accepted. Detection runs during installation, configuration updates and node synchronization, not in the browser. If a required address has neither a new nor a previous valid value, synchronization fails and preserves existing nodes.
 
 Sync Nodes in the dashboard or server menu probes both address families, requests controller-generated templates, persists them on the server and updates subscription caches without restarting the core or changing credentials. Failed probes preserve previous valid addresses; manual IPs, CDN, Tunnel, SNI and chain upstreams stay unchanged.
 

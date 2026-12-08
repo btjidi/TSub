@@ -4,7 +4,9 @@
 
 ## Navigation
 
-Select Manual IP under Protocol and Subscription IP in the deployment generator to enter IPv4 and/or IPv6. Both generate dual-stack direct nodes. Public Node Address independently controls server integration and local subscription access. Sync Nodes refreshes detected server addresses without overwriting manual IPs. Existing servers need a Runtime and configuration update. See [Proxy Deployment](PROXY_DEPLOYMENT_EN.md#server-address-and-protocol-ip).
+Manual IP supports separate IPv4/IPv6 inputs and Auto-detect checkboxes beside them. Enter or enable at least one family; manual and detected server addresses can be combined. Public Node Address independently controls server integration and local subscription access. Sync Nodes refreshes detected addresses while preserving manual values. Existing servers need a Runtime and configuration update. See [Proxy Deployment](PROXY_DEPLOYMENT_EN.md#server-address-and-protocol-ip).
+
+Generating a custom ID in My Subscriptions takes effect only after saving. Only the current custom ID link remains valid; old custom IDs and the internal ID return 404. Update your clients. Canceling preserves the current link; clearing and saving restores the internal ID link. Previously downloaded client configurations are not remotely deleted.
 
 - **Dashboard** shows source, node, Profile, traffic, and recent status summaries.
 - **Subscription Management** manages HTTP sources, active-push sources, and installation snapshots.

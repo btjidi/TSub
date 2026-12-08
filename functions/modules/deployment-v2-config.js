@@ -1,4 +1,4 @@
-import { normalizeManualAddresses } from '../../shared/deployment-addresses.js';
+import { normalizeManualAddresses, normalizeAutoAddresses, protocolAddresses } from '../../shared/deployment-addresses.js';
 import {
   ALL_TRANSPORTS, PROTOCOL_CAPABILITIES, canonicalTransport, compatibleCoresForInbounds,
   edgeCompatibilityReason, isCloudflareHttpsPort, isConfigurableTransportProtocol, isQuickTunnelCompatible, protocolCapability,
@@ -386,6 +386,7 @@ export function resolveV2Config(raw = {}, systemDefaults = {}, context = {}) {
       addressVersion: raw.subscription?.addressVersion,
       syncToken: text(raw.subscription?.syncToken, 128) || randomToken(),
       manualAddresses: raw.subscription?.manualAddresses,
+      autoAddresses: raw.subscription?.autoAddresses,
       hostname: raw.subscription?.hostname || defaults.deployment.hostname,
       namePrefix: raw.subscription?.namePrefix || defaults.deployment.namePrefix,
       addressMode: raw.subscription?.addressMode || defaults.deployment.addressMode,
@@ -419,6 +420,11 @@ export function resolveBootstrapConfig(config, connectingAddress = '', detectedA
   const ipv4 = text(detectedAddresses.ipv4 || previous.ipv4 || (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(fallback) ? fallback : ''), 64);
   const ipv6 = text(detectedAddresses.ipv6 || previous.ipv6 || (fallback.includes(':') ? fallback : ''), 128);
   const mode = resolved.subscription.addressMode || 'auto';
+  const automatic = normalizeAutoAddresses(resolved.subscription.autoAddresses);
+  if (separated && mode === 'manual') {
+    if (automatic.ipv4 && !ipv4) throw new Error('未检测到服务器公网 IPv4 地址');
+    if (automatic.ipv6 && !ipv6) throw new Error('未检测到服务器公网 IPv6 地址');
+  }
   if (mode === 'ipv4' && !ipv4) throw new Error('未检测到服务器公网 IPv4 地址');
   if (mode === 'ipv6' && !ipv6) throw new Error('未检测到服务器公网 IPv6 地址');
   if (mode === 'dual' && (!ipv4 || !ipv6)) throw new Error('IPv4+IPv6 模式需要服务器同时具备公网 IPv4 和 IPv6 地址');
@@ -687,6 +693,7 @@ export function normalizeV2Config(raw = {}) {
   if (channel === 'pinned' && !text(raw.runtime?.version, 64)) throw new Error('Pinned 通道必须填写核心版本');
   const subscriptionHostname = text(raw.subscription?.hostname, 253);
   const manualAddresses = normalizeManualAddresses(raw.subscription?.manualAddresses);
+  const autoAddresses = normalizeAutoAddresses(raw.subscription?.autoAddresses);
   if (subscriptionHostname && !validHostname(subscriptionHostname)) throw new Error('节点公网地址无效');
   const subscriptionServerEnabled = raw.subscription?.server?.enabled === true;
   const subscriptionServerPort = subscriptionServerEnabled ? port(raw.subscription?.server?.port, '订阅端口') : null;
@@ -699,9 +706,9 @@ export function normalizeV2Config(raw = {}) {
   const pushIntervalMinutes = normalizePushInterval(raw.subscription?.server?.pushIntervalMinutes);
   const separated = raw.subscription?.addressVersion === 2;
   const resolvedAddressMode = subscriptionHostname && !separated ? 'auto' : addressMode(raw.subscription?.addressMode);
-  if (resolvedAddressMode === 'manual' && !manualAddresses.ipv4 && !manualAddresses.ipv6) throw new Error('manual_address_required');
+  if (resolvedAddressMode === 'manual' && !manualAddresses.ipv4 && !manualAddresses.ipv6 && !autoAddresses.ipv4 && !autoAddresses.ipv6) throw new Error('manual_address_required');
   const automaticListen = separated
-    ? defaultInboundListen(resolvedAddressMode === 'manual' && manualAddresses.ipv6 ? 'dual' : resolvedAddressMode)
+    ? defaultInboundListen(resolvedAddressMode === 'manual' && (manualAddresses.ipv6 || autoAddresses.ipv6) ? 'dual' : resolvedAddressMode)
     : defaultInboundListen(subscriptionHostname ? 'auto' : resolvedAddressMode, subscriptionHostname);
   inbounds.forEach((inbound, index) => {
     if (!text(raw.inbounds?.[index]?.listen, 64)) inbound.listen = automaticListen;
@@ -746,6 +753,7 @@ export function normalizeV2Config(raw = {}) {
       syncToken: text(raw.subscription?.syncToken, 128),
       hostname: subscriptionHostname,
       manualAddresses,
+      autoAddresses,
       namePrefix: text(raw.subscription?.namePrefix || 'TSub', 80),
       addressMode: resolvedAddressMode,
       resolvedAddresses: raw.subscription?.resolvedAddresses || {},
@@ -1010,7 +1018,7 @@ export function compileNodeUrls(config, options = {}) {
   const runtimeEdgeHostname = String(options.edgeHostname || config.edge?.hostname || '').trim().toLowerCase();
   const mode = config.subscription.addressMode || 'auto';
   const separated = config.subscription.addressVersion === 2;
-  const addresses = separated && mode === 'manual' ? config.subscription.manualAddresses || {} : config.subscription.resolvedAddresses || {};
+  const addresses = protocolAddresses(config.subscription);
   const selected = mode === 'ipv6' ? addresses.ipv6 : mode === 'ipv4' ? addresses.ipv4 : (addresses.ipv4 || addresses.ipv6);
   const hosts = mode === 'dual' || (separated && mode === 'manual' && addresses.ipv4 && addresses.ipv6)
     ? [{ host: addresses.ipv4, suffix: '-IPv4' }, { host: addresses.ipv6, suffix: '-IPv6' }]

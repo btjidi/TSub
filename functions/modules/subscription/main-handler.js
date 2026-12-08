@@ -6,6 +6,7 @@ import { KV_KEY_SUBS, KV_KEY_PROFILES, KV_KEY_SETTINGS, DEFAULT_SETTINGS as defa
 import { createDisguiseResponse } from '../disguise-page.js';
 import { generateCacheKey, setCache } from '../../services/node-cache-service.js';
 import { resolveRequestContext } from './request-context.js';
+import { matchesPublicProfile } from '../profile-identifiers.js';
 import { groupTrafficNodeItems, normalizeTrafficNodeDisplay, resolveTrafficNodeLabel, TRAFFIC_NODE_KEYS } from '../traffic-node-settings.js';
 import { hasTrafficUsage, resolveEffectiveUserInfo } from '../traffic-quota.js';
 import { resolveNodeListWithCache } from './cache-manager.js';
@@ -491,7 +492,7 @@ export async function handleTsubRequest(context) {
         if (!token || token !== config.profileToken) {
             return new Response('Invalid Profile Token', { status: 403 });
         }
-        currentProfile = allProfiles.find(p => (p.customId && p.customId === profileIdentifier) || p.id === profileIdentifier);
+        currentProfile = allProfiles.find(p => matchesPublicProfile(p, profileIdentifier));
         const profile = currentProfile;
         if (profile && profile.enabled) {
             // Check if the profile has an expiration date and if it's expired
@@ -651,7 +652,7 @@ export async function handleTsubRequest(context) {
             domain
         };
 
-        const activeProfile = profileIdentifier ? allProfiles.find(p => (p.customId && p.customId === profileIdentifier) || p.id === profileIdentifier) : null;
+        const activeProfile = profileIdentifier ? allProfiles.find(p => matchesPublicProfile(p, profileIdentifier)) : null;
 
         // 设置优先级：订阅组设置 > 全局设置 > 内置默认值
         // prefixSettings 回退逻辑

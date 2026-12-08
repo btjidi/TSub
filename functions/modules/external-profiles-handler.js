@@ -12,6 +12,7 @@ import {
 } from './external-api-utils.js';
 import { isManualNode, isRemoteSubscription, toExternalProfile } from './external-api-mappers.js';
 import { inspectRemoteSubscription } from './external-subscriptions-handler.js';
+import { hasProfileIdentifierConflict, clearProfileIdentifierCaches } from './profile-identifiers.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -165,7 +166,9 @@ export async function handleExternalProfilesRequest(request, env, { id = null, r
       createdAt: timestamp,
       updatedAt: timestamp
     };
+    if (hasProfileIdentifierConflict([...allProfiles, profile])) return createExternalError('profile_identifier_conflict', 'Profile identifier already exists', 409);
     await storageAdapter.putProfile(profile);
+    await clearProfileIdentifierCaches(storageAdapter, profile);
     return createExternalSuccess(toExternalProfile(profile), 201);
   }
 
@@ -191,7 +194,10 @@ export async function handleExternalProfilesRequest(request, env, { id = null, r
       updatedAt: nowIso()
     };
     if (!String(updated.name || '').trim()) return createExternalError('profile_name_required', 'Profile name is required', 400);
+    const otherProfiles = (await storageAdapter.getAllProfiles()).filter(profile => profile.id !== current.id);
+    if (hasProfileIdentifierConflict([...otherProfiles, updated])) return createExternalError('profile_identifier_conflict', 'Profile identifier already exists', 409);
     await storageAdapter.putProfile(updated);
+    await clearProfileIdentifierCaches(storageAdapter, current, updated);
     return createExternalSuccess(toExternalProfile(updated));
   }
 

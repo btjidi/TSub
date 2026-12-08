@@ -1,6 +1,7 @@
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse, createErrorResponse, JSON_BODY_LIMITS, readJsonWithLimit } from '../utils.js';
 import { KV_KEY_PROFILES } from '../config.js';
+import { matchesPublicProfile } from '../profile-identifiers.js';
 import { handleProfileMode } from './profile-handler.js';
 import { handleSingleSubscriptionMode, handleDirectUrlMode } from './single-subscription.js';
 
@@ -45,7 +46,7 @@ export async function handlePublicPreviewRequest(request, env) {
             ? await storageAdapter.getProfileById(profileId)
             : (await storageAdapter.get(KV_KEY_PROFILES) || []).find(p => (p.customId && p.customId === profileId) || p.id === profileId);
 
-        if (!profile || !profile.enabled || !profile.isPublic) {
+        if (!profile || !matchesPublicProfile(profile, profileId) || !profile.enabled || !profile.isPublic) {
             return createJsonResponse({ error: 'Profile not found or not public' }, 404);
         }
 

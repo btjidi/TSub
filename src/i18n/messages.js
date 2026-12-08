@@ -128,7 +128,7 @@ export const messages = {
       namePlaceholder: '例如：家庭共享',
       customIdLabel: '自定义 ID (可选)', generateCustomId: '生成 ID',
       customIdPlaceholder: '如: home, game (限字母、数字、-、_)',
-      customIdHint: '订阅链接后缀，如 /token/home',
+      customIdHint: '保存后旧订阅链接失效，请更新客户端订阅地址。清空自定义 ID 后恢复使用内部 ID。',
       publicDisplay: '公开展示 (Public)',
       publicVisible: '将在公开页显示',
       descriptionPlaceholder: '简要介绍此订阅组的内容...',
@@ -406,7 +406,7 @@ export const messages = {
         interval: '推送周期', pushAddressMode: '主动推送 IP', minutes: '{minutes} 分钟', pushHint: '每 {minutes} 分钟主动推送节点和流量快照；端口统计不重复计算代理核心访问目标网站的流量。',
         snapshotHint: '主动推送关闭时，仅在安装成功后保存一次节点快照。'
       },
-      addressSync: { manualTitle: '手动 IP', manualHint: '至少填写一项，两项都填写时生成双栈节点。仅影响直连节点，不修改服务端对接地址。', legacyHint: '此旧配置使用域名生成节点，暂时保留原行为；选择新的 IP 模式后启用独立地址设置。', manual_ipv4_invalid: '请输入有效 IPv4，不接受域名、URL 或端口。', manual_ipv6_invalid: '请输入有效 IPv6，不接受域名、URL 或端口。', manual_address_required: '手动 IP 至少填写 IPv4 或 IPv6。' },
+      addressSync: { autoFetch: '自动获取', manualTitle: '手动 IP', manualHint: '每种地址可手动填写或自动获取服务器公网 IP，至少启用一种。自动获取在部署及同步节点时执行，不获取浏览器 IP。仅影响直连节点。', legacyHint: '此旧配置使用域名生成节点，暂时保留原行为；选择新的 IP 模式后启用独立地址设置。', manual_ipv4_invalid: '请输入有效 IPv4，不接受域名、URL 或端口。', manual_ipv6_invalid: '请输入有效 IPv6，不接受域名、URL 或端口。', manual_address_required: '请至少填写一个手动 IP 或勾选一种自动获取。' },
       runtime: { title: '资源与 Agent', subtitle: '配置服务器资源探测、核心更新通道和 Agent 连接频率。' },
       help: {
         hostname: '用于服务端对接和服务器本地订阅访问，可填写域名或 IP；留空时自动探测。与协议节点地址独立，不改变 Agent 回连主控地址。',
@@ -1666,7 +1666,7 @@ export const messages = {
       namePlaceholder: 'e.g. Family',
       customIdLabel: 'Custom ID (optional)', generateCustomId: 'Generate ID',
       customIdPlaceholder: 'e.g. home, game (letters, numbers, -, _)',
-      customIdHint: 'Subscription URL suffix, e.g. /token/home',
+      customIdHint: 'Saving invalidates old subscription links. Update your clients. Clearing the custom ID restores the internal ID link.',
       publicDisplay: 'Public display',
       publicVisible: 'Shown on public page',
       descriptionPlaceholder: 'Briefly describe this profile...',
@@ -2004,7 +2004,7 @@ export const messages = {
         interval: 'Push Interval', pushAddressMode: 'Active Push IP', minutes: '{minutes} minutes', pushHint: 'Push nodes and traffic every {minutes} minutes. Port counters do not double-count traffic from the proxy core to destination sites.',
         snapshotHint: 'When active push is disabled, one node snapshot is saved after a successful installation.'
       },
-      addressSync: { manualTitle: 'Manual IP', manualHint: 'Enter at least one address. Both addresses generate dual-stack nodes. Only direct nodes change; the server connection address stays unchanged.', legacyHint: 'This legacy configuration uses a hostname for nodes. Its behavior is preserved until you select a new IP mode.', manual_ipv4_invalid: 'Enter a valid IPv4 address without a domain, URL, or port.', manual_ipv6_invalid: 'Enter a valid IPv6 address without a domain, URL, or port.', manual_address_required: 'Enter at least one manual IPv4 or IPv6 address.' },
+      addressSync: { autoFetch: 'Auto-detect', manualTitle: 'Manual IP', manualHint: 'Enter an address or auto-detect each server IP family; enable at least one. Detection runs during deployment and node synchronization, not in your browser. Only direct nodes change.', legacyHint: 'This legacy configuration uses a hostname for nodes. Its behavior is preserved until you select a new IP mode.', manual_ipv4_invalid: 'Enter a valid IPv4 address without a domain, URL, or port.', manual_ipv6_invalid: 'Enter a valid IPv6 address without a domain, URL, or port.', manual_address_required: 'Enter a manual IP or enable auto-detection for at least one address family.' },
       runtime: { title: 'Resources and Agent', subtitle: 'Configure server resource detection, core update channel, and Agent connection interval.' },
       help: {
         hostname: 'Server connection and local subscription address. Enter a domain or IP, or leave empty for detection. Independent of node addresses and the Agent controller URL.',

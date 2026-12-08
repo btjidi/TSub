@@ -1616,7 +1616,12 @@ export async function handleDeployBootstrap(request, env) {
       if (config.tunnels?.[0]?.type === 'quick') config.tunnels[0].hostname = '';
     }
     const cloudflareAddress = request.cf && typeof request.cf === 'object' ? request.headers.get('CF-Connecting-IP') || '' : '';
-    config = resolveBootstrapConfig(config, cloudflareAddress, auth.operation.resolvedAddresses || {});
+    const previousAddresses = auth.deployment.resolvedAddresses || {};
+    const operationAddresses = auth.operation.resolvedAddresses || {};
+    config = resolveBootstrapConfig(config, cloudflareAddress, {
+      ipv4: operationAddresses.ipv4 || previousAddresses.ipv4 || '',
+      ipv6: operationAddresses.ipv6 || previousAddresses.ipv6 || ''
+    });
     const detected = config.subscription.resolvedAddresses || {};
     const pushMode = config.subscription.server.pushAddressMode || 'auto';
     const pushAddress = pushMode === 'ipv6' ? detected.ipv6 : pushMode === 'ipv4' ? detected.ipv4 : (detected.ipv4 || detected.ipv6);

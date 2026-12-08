@@ -73,6 +73,13 @@ describe('TSub Proxy simplified deployment generator', { timeout: 15_000 }, () =
     expect(wrapper.get('#deployment-manual-ipv4').element.value).toBe('203.0.113.10');
     expect(wrapper.get('#deployment-manual-ipv6').element.value).toBe('[2001:db8::10]');
     expect(wrapper.get('#deployment-hostname').element.value).toBe('manage.example.com');
+    expect(wrapper.get('#deployment-auto-ipv4').element.checked).toBe(false);
+    await wrapper.get('#deployment-auto-ipv4').setValue(true);
+    expect(wrapper.get('#deployment-manual-ipv4').element.disabled).toBe(true);
+    expect(wrapper.get('#deployment-manual-ipv6').element.disabled).toBe(false);
+    await wrapper.get('#deployment-auto-ipv4').setValue(false);
+    expect(wrapper.get('#deployment-manual-ipv4').element.disabled).toBe(false);
+    expect(wrapper.get('#deployment-manual-ipv4').element.value).toBe('203.0.113.10');
   });
 
   it('falls back to generator for an invalid persisted deployment tab', async () => {

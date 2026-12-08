@@ -9,7 +9,7 @@
   <a href="#部署教程"><img src="https://img.shields.io/badge/deploy-Cloudflare%20Pages-f38020.svg" alt="Cloudflare Pages"></a>
   <a href="#服务器部署"><img src="https://img.shields.io/badge/deploy-Docker%20Compose-2496ed.svg" alt="Docker Compose"></a>
   <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3.x-42b883.svg" alt="Vue 3.x"></a>
-  <a href="#版本更新说明"><img src="https://img.shields.io/badge/TSub-v1.0.18-2563eb.svg" alt="TSub v1.0.18"></a>
+  <a href="#版本更新说明"><img src="https://img.shields.io/badge/TSub-v1.0.19-2563eb.svg" alt="TSub Proxy v1.0.19"></a>
 </p>
 
 TSub 是可部署在 Cloudflare Pages 或自有服务器上的订阅与代理节点管理平台，包含订阅管理、节点管理、Profile、多客户端转换、代理部署、远程 Agent、本机执行器、通知、备份和外部管理 API。
@@ -290,7 +290,9 @@ Xray 与 sing-box 均支持 VLESS、VMess、Trojan、Shadowsocks、SOCKS5、HTTP
 
 ### 版本更新说明
 
-当前版本 `1.0.18`：修复 sing-box 链式 Reality 上游缺少 uTLS 客户端配置导致核心配置校验失败；默认使用 Chrome 指纹，并保留上游节点提供的客户端指纹。
+当前版本 **TSub Proxy v1.0.19**：协议 IP 与服务端地址分离，手动 IP 支持 IPv4/IPv6 独立自动获取；同步节点刷新探测地址。自定义订阅 ID 保存后旧链接失效，请更新客户端地址。
+
+`1.0.18`：修复 sing-box 链式 Reality 上游缺少 uTLS 客户端配置导致核心配置校验失败；默认使用 Chrome 指纹，并保留上游节点提供的客户端指纹。
 
 服务器主控部署的完整说明已整合在本 README 的[服务器部署](#服务器部署)章节，架构说明见[总体架构](docs/ARCHITECTURE.md)。
 

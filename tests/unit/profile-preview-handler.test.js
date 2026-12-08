@@ -16,6 +16,18 @@ vi.mock('../../functions/modules/subscription/node-fetcher.js', () => ({
 }));
 
 describe('handleProfileMode preview transforms', () => {
+  it('requires the current public ID for public preview while allowing internal management lookup', async () => {
+    const profile = { id: 'stable', customId: 'current', enabled: true, isPublic: true, subscriptions: [], manualNodes: [] };
+    createAdapter.mockReturnValue({ getProfileById: vi.fn(async id => ['stable', 'current'].includes(id) ? profile : null), getSubscriptionsByIds: vi.fn(async () => []), get: vi.fn(async () => ({})) });
+    const { handlePublicPreviewRequest } = await import('../../functions/modules/subscription/preview-handler.js');
+    const request = profileId => new Request('https://example.com/api/public/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profileId }) });
+    expect((await handlePublicPreviewRequest(request('stable'), {})).status).toBe(404);
+    expect((await handlePublicPreviewRequest(request('old'), {})).status).toBe(404);
+    expect((await handlePublicPreviewRequest(request('current'), {})).status).toBe(200);
+    const { handleProfileMode } = await import('../../functions/modules/subscription/profile-handler.js');
+    const internal = await handleProfileMode(request('stable'), {}, 'stable', 'TSub-Test');
+    expect(internal instanceof Response).toBe(false);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     getStorageType.mockResolvedValue('d1');

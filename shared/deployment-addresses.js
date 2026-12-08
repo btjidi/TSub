@@ -10,3 +10,15 @@ export function normalizeManualAddresses(value = {}) {
   }
   return { ipv4, ipv6 };
 }
+
+export function normalizeAutoAddresses(value = {}) {
+  return { ipv4: value?.ipv4 === true, ipv6: value?.ipv6 === true };
+}
+
+export function protocolAddresses(subscription) {
+  const detected = subscription.resolvedAddresses || {};
+  if (subscription.addressVersion !== 2 || subscription.addressMode !== 'manual') return detected;
+  const automatic = normalizeAutoAddresses(subscription.autoAddresses);
+  const manual = subscription.manualAddresses || {};
+  return { ipv4: (automatic.ipv4 ? detected.ipv4 : manual.ipv4) || '', ipv6: (automatic.ipv6 ? detected.ipv6 : manual.ipv6) || '' };
+}

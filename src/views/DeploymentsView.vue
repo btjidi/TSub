@@ -181,7 +181,7 @@ const newInbound = () => ({
 });
 
 const global = reactive(blankGlobal());
-const form = reactive({ name: '', hostname: '', addressVersion: 2, manualIpv4: '', manualIpv6: '', controlCommand: 'tsub', inbounds: [newInbound()] });
+const form = reactive({ name: '', hostname: '', addressVersion: 2, manualIpv4: '', manualIpv6: '', autoIpv4: false, autoIpv6: false, controlCommand: 'tsub', inbounds: [newInbound()] });
 
 const selectedDeployment = computed(() => deployments.value.find(item => item.id === selectedDeploymentId.value));
 const targetDeployment = computed(() => deployments.value.find(item => item.id === targetDeploymentId.value));
@@ -1104,6 +1104,8 @@ function hydrateDeploymentTemplate(payload, mode, options = {}) {
   form.addressVersion = 2;
   form.manualIpv4 = mode === 'install' ? '' : (config.subscription?.manualAddresses?.ipv4 || '');
   form.manualIpv6 = mode === 'install' ? '' : (config.subscription?.manualAddresses?.ipv6 || '');
+  form.autoIpv4 = mode !== 'install' && config.subscription?.autoAddresses?.ipv4 === true;
+  form.autoIpv6 = mode !== 'install' && config.subscription?.autoAddresses?.ipv6 === true;
   if (mode === 'install') global.deployment.addressMode = 'auto';
   else if (config.subscription?.addressVersion !== 2 && form.hostname && !Object.values(config.subscription?.resolvedAddresses || {}).some(Boolean)) {
     try {
@@ -1216,7 +1218,7 @@ function applyReuseTemplate() {
   if (!payload || !source) return;
   const previousGlobal = clone(global);
   const previousHostname = form.hostname;
-  const previousAddresses = { addressVersion: form.addressVersion, manualIpv4: form.manualIpv4, manualIpv6: form.manualIpv6 };
+  const previousAddresses = { addressVersion: form.addressVersion, manualIpv4: form.manualIpv4, manualIpv6: form.manualIpv6, autoIpv4: form.autoIpv4, autoIpv6: form.autoIpv6 };
   const previousControlCommand = form.controlCommand;
   const previousInbounds = clone(form.inbounds);
   const sourceInbounds = Array.isArray(payload.config?.inbounds) ? payload.config.inbounds : [];
@@ -1461,6 +1463,7 @@ function buildConfig(currentGlobal = serializeGlobal()) {
       addressMode: currentGlobal.deployment.addressMode,
       hostname: form.hostname.trim(),
       manualAddresses: currentGlobal.deployment.addressMode === 'manual' ? normalizeManualAddresses({ ipv4: form.manualIpv4, ipv6: form.manualIpv6 }) : { ipv4: '', ipv6: '' },
+      autoAddresses: { ipv4: form.autoIpv4, ipv6: form.autoIpv6 },
       server: {
         enabled: subscriptionServer.enabled, port: subscriptionServer.port, token: global.subscriptionServer.token.trim(),
         pushEnabled: subscriptionServer.pushEnabled,
@@ -1476,7 +1479,7 @@ function validateForm() {
   try {
     if (global.deployment.addressMode === 'manual') {
       const addresses = normalizeManualAddresses({ ipv4: form.manualIpv4, ipv6: form.manualIpv6 });
-      if (!addresses.ipv4 && !addresses.ipv6) return t('deployments.addressSync.manual_address_required');
+      if (!addresses.ipv4 && !addresses.ipv6 && !form.autoIpv4 && !form.autoIpv6) return t('deployments.addressSync.manual_address_required');
     }
   }
   catch (error) { return t(`deployments.addressSync.${error.message}`); }
@@ -1971,9 +1974,15 @@ onBeforeUnmount(() => {
               <fieldset v-if="global.deployment.addressMode === 'manual'" class="mt-3 space-y-2">
                 <legend class="text-sm font-medium">{{ t('deployments.addressSync.manualTitle') }}</legend>
                 <label for="deployment-manual-ipv4" class="block text-sm">IPv4</label>
-                <input id="deployment-manual-ipv4" v-model="form.manualIpv4" class="keep-square w-full border bg-transparent px-3 py-2.5" placeholder="203.0.113.10" />
+                <div class="flex items-center gap-3">
+                  <input id="deployment-manual-ipv4" v-model="form.manualIpv4" :disabled="form.autoIpv4" class="keep-square min-w-0 flex-1 border bg-transparent px-3 py-2.5 disabled:opacity-50" placeholder="203.0.113.10" />
+                  <label class="flex shrink-0 items-center gap-1 text-xs"><input id="deployment-auto-ipv4" v-model="form.autoIpv4" type="checkbox" />{{ t('deployments.addressSync.autoFetch') }}</label>
+                </div>
                 <label for="deployment-manual-ipv6" class="block text-sm">IPv6</label>
-                <input id="deployment-manual-ipv6" v-model="form.manualIpv6" class="keep-square w-full border bg-transparent px-3 py-2.5" placeholder="2001:db8::10" />
+                <div class="flex items-center gap-3">
+                  <input id="deployment-manual-ipv6" v-model="form.manualIpv6" :disabled="form.autoIpv6" class="keep-square min-w-0 flex-1 border bg-transparent px-3 py-2.5 disabled:opacity-50" placeholder="2001:db8::10" />
+                  <label class="flex shrink-0 items-center gap-1 text-xs"><input id="deployment-auto-ipv6" v-model="form.autoIpv6" type="checkbox" />{{ t('deployments.addressSync.autoFetch') }}</label>
+                </div>
                 <p class="text-xs text-gray-500">{{ t('deployments.addressSync.manualHint') }}</p>
               </fieldset>
             </div>

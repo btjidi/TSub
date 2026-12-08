@@ -189,7 +189,7 @@ const previewProfileId = ref(null);
 const previewProfileName = ref('');
 
 const handlePreview = (profile) => {
-    previewProfileId.value = profile.id; 
+    previewProfileId.value = profile.customId || profile.id;
     previewProfileName.value = profile.name;
     showPreviewModal.value = true;
 };

@@ -53,6 +53,31 @@ function extractTrafficNodeNames(content) {
 }
 
 describe('handleTsubRequest regression coverage', () => {
+    it.each(['kv', 'd1', 'sqlite'])('rejects rotated public identifiers before cache access with %s storage', async storageType => {
+        getStorageType.mockResolvedValue(storageType);
+        const profile = { id: 'stable-id', customId: 'first-id', name: 'Rotation', enabled: true, subscriptions: [], manualNodes: ['node-a'] };
+        const adapter = createStorageAdapter({ settings: { profileToken: 'profiles', enableTrafficNode: false, enableAccessLog: false }, profiles: [profile], subscriptions: [{ id: 'node-a', name: 'Test', url: 'trojan://test@example.com:443#Test', enabled: true }] });
+        createAdapter.mockReturnValue(adapter);
+        silenceExpectedRequestLogs();
+        const { handleTsubRequest } = await import('../../functions/modules/subscription/main-handler.js');
+        const read = (id, prefix = '', target = 'nodes') => handleTsubRequest({ request: new Request(`https://tsub.example/${prefix}profiles/${id}?target=${target}`, { headers: { 'User-Agent': 'ClashMeta' } }), env: {}, waitUntil: vi.fn() });
+        expect((await read('first-id')).status).toBe(200);
+        profile.customId = 'second-id';
+        for (const prefix of ['', 'sub/']) {
+            for (const target of ['nodes', 'base64', 'clash', 'singbox']) {
+                for (const id of ['stable-id', 'first-id']) {
+                    adapter.get.mockClear();
+                    const response = await read(id, prefix, target);
+                    expect(response.status).toBe(404);
+                    expect(adapter.get.mock.calls.some(([key]) => key.startsWith('node_cache_'))).toBe(false);
+                }
+            }
+        }
+        expect((await read('second-id')).status).toBe(200);
+        profile.customId = '';
+        expect((await read('second-id')).status).toBe(404);
+        expect((await read('stable-id')).status).toBe(200);
+    });
     beforeEach(() => {
         vi.resetModules();
         vi.clearAllMocks();
