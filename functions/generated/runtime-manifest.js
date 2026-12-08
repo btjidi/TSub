@@ -2,8 +2,8 @@
 export const RUNTIME_MANIFEST = Object.freeze({
   "version": "1.0.18",
   "path": "/proxy/v2/tsub-proxy.sh",
-  "sha256": "5c49d628b0733c02f18e58345d071ae84418fc81da412f50f67f0a915876d8f4",
-  "bytes": 225961,
+  "sha256": "65010b026f667e901aaf01b8897ef50412150cd0838ed0416a200a37c961479a",
+  "bytes": 233046,
   "history": {
     "1.0.9": {
       "path": "/proxy/v2/history/1.0.9/tsub-proxy.sh",

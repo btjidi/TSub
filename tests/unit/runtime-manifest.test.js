@@ -30,7 +30,7 @@ describe('generated TSub Proxy v2', () => {
   it('serializes mutating runtime actions and releases stale operation locks', async () => {
     const common = await readFile('runtime/v2/modules/00-common.sh', 'utf8');
     const main = await readFile('runtime/v2/modules/90-main.sh', 'utf8');
-    expect(common).toContain('apply|update|update-runtime|rollback-runtime|repair|restart|rollback|uninstall) return 0');
+    expect(common).toContain('apply|update|update-runtime|rollback-runtime|repair|restart|rollback|uninstall|list|push) return 0');
     expect(common).toContain('TSUB_OPERATION_LOCK_WAIT_SECONDS:-1800');
     expect(common).toContain('kill -0 "$runtime_lock_pid"');
     expect(common).toContain('rmdir "$TSUB_OPERATION_LOCK"');
@@ -219,7 +219,7 @@ describe('generated TSub Proxy v2', () => {
     expect(executor).toContain('"hostname":"%s"');
     expect(executor).toContain('RUNTIME_SOURCE=${TSUB_RUNTIME_SOURCE_PATH:-/opt/tsub-controller/dist/proxy/v2/tsub-proxy.sh}');
     expect(executor).toContain('command_runtime=$(executor_runtime_path)');
-    expect(main).toContain("list) export_nodes; push_snapshot || i18n_die \"节点同步推送失败\" \"Node synchronization push failed\"; emit_event succeeded \"$(i18n_text '节点导出完成' 'Nodes exported')\"");
+    expect(main).toContain('list) sync_node_addresses || i18n_die');
     expect(main).toContain('restart) plan_runtime; load_installed_core; ensure_tunnel_binary; prepare_service_identity;');
   });
 

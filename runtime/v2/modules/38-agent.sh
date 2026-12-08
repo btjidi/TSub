@@ -264,10 +264,13 @@ agent_execute_command() {
   [ "$agent_action" != edge-probe ] || rm -f "$TSUB_TMP/edge-probe.result"
   agent_lease_renew_loop "$agent_command_id" "$agent_lease" "$agent_action" &
   agent_renew_pid=$!
-  if TSUB_AGENT_RUNNING=true TSUB_SUPPRESS_SENSITIVE_OUTPUT=true TSUB_CONFIG="$agent_config" \
+  if TSUB_SYNC_COMMAND="$agent_command_id" TSUB_SYNC_LEASE="$agent_lease" TSUB_SYNC_AGENT_TOKEN="$TSUB_AGENT_TOKEN" TSUB_AGENT_RUNNING=true TSUB_SUPPRESS_SENSITIVE_OUTPUT=true TSUB_CONFIG="$agent_config" \
     /bin/sh "$TSUB_BIN/tsub-proxy.sh" "$agent_action" >"$agent_command_log" 2>&1; then
     agent_stop_lease_renewal "$agent_renew_pid"
     append_redacted_log "$agent_command_log"
+    if [ "$agent_action" = list ] && [ -r "$TSUB_ETC/runtime.conf" ]; then
+      TSUB_CONFIG="$TSUB_ETC/runtime.conf"
+    fi
     if [ "$agent_action" = edge-probe ]; then
       agent_capture_edge_probe_result "$agent_command_log"
       agent_probe_message=$(tail -n 1 "$agent_command_log" | tail -c 300)
@@ -301,7 +304,12 @@ agent_execute_command() {
     [ "$agent_action" != edge-probe ] || agent_capture_edge_probe_result "$agent_command_log"
     agent_failure=$(agent_failure_summary "$agent_command_log" || true)
     agent_failure=${agent_failure:-command failed with exit $agent_result}
+    TSUB_ERROR_CODE=''
+    if [ "$agent_action" = list ] && [ -r "$TSUB_STATE/address-sync.error" ]; then
+      TSUB_ERROR_CODE=$(cat "$TSUB_STATE/address-sync.error")
+    fi
     agent_report "$agent_command_id" "$agent_lease" failed "$agent_action" "$agent_failure"
+    TSUB_ERROR_CODE=''
     agent_poll_once true >/dev/null 2>&1 || true
     return "$agent_result"
   fi

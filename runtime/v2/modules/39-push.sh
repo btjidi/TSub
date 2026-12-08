@@ -55,6 +55,7 @@ push_snapshot() {
           else push_curl_family='-6'; push_server_address=$(kv_get subscription_ipv6); fi
           ;;
       esac
+      if [ "$(kv_get server_address_explicit)" = true ]; then push_server_address=$push_default_server_address; fi
       [ -n "$push_server_address" ] || push_server_address=$push_default_server_address
       sed "s|^serverAddress=.*|serverAddress=$push_server_address|" "$push_file" >"$push_file.family"
       mv "$push_file.family" "$push_file"

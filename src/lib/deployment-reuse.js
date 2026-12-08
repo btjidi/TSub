@@ -144,6 +144,14 @@ export function buildReusableDeploymentConfig(template = {}, options = {}, makeI
   // deployment and must never be reused by a new deployment.
   config.edge = { mode: 'disabled', hostname: '', quickInboundId: '', endpoints: [], cloudflare: {}, managed: {} };
   config.tunnels = [];
+  if (config.subscription) {
+    config.subscription.manualAddresses = { ipv4: '', ipv6: '' };
+    config.subscription.resolvedAddresses = {};
+    config.subscription.hostname = '';
+    config.subscription.addressMode = 'auto';
+    config.subscription.addressVersion = 2;
+    delete config.subscription.syncToken;
+  }
   if (!settings.credentials) {
     config.certificate.apiToken = '';
   }

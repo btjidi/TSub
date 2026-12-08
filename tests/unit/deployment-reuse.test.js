@@ -17,6 +17,14 @@ const template = {
 };
 
 describe('deployment reuse template conversion', () => {
+  it('clears machine and protocol addresses even when subscription settings are reused', () => {
+    const source = structuredClone(template);
+    Object.assign(source.subscription, { addressVersion: 2, addressMode: 'manual', manualAddresses: { ipv4: '203.0.113.2' }, resolvedAddresses: { ipv4: '8.8.4.4' }, syncToken: 'machine-secret' });
+    const result = buildReusableDeploymentConfig(source, { subscription: true });
+    expect(result.subscription).toMatchObject({ hostname: '', addressVersion: 2, addressMode: 'auto', manualAddresses: { ipv4: '', ipv6: '' }, resolvedAddresses: {} });
+    expect(result.subscription.syncToken).toBeUndefined();
+    expect(source.subscription.hostname).toBe('198.51.100.10');
+  });
   it('creates a new public-only config and clears source credentials by default', () => {
     const result = buildReusableDeploymentConfig(template, {}, index => `new-${index}`);
     expect(result.inbounds[0]).toMatchObject({ id: 'new-0', name: '日本软银', port: '', outbound: 'warp-v4' });

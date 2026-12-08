@@ -1,3 +1,4 @@
+import { normalizeManualAddresses } from '../../shared/deployment-addresses.js';
 import {
   ALL_TRANSPORTS, PROTOCOL_CAPABILITIES, canonicalTransport, compatibleCoresForInbounds,
   edgeCompatibilityReason, isCloudflareHttpsPort, isConfigurableTransportProtocol, isQuickTunnelCompatible, protocolCapability,
@@ -118,7 +119,7 @@ function optionalPort(value) {
 
 function addressMode(value) {
   const mode = text(value || 'auto', 16).toLowerCase();
-  if (!['auto', 'ipv4', 'ipv6', 'dual'].includes(mode)) throw new Error('协议与订阅 IP 模式无效');
+  if (!['auto', 'ipv4', 'ipv6', 'dual', 'manual'].includes(mode)) throw new Error('协议与订阅 IP 模式无效');
   return mode;
 }
 
@@ -382,9 +383,12 @@ export function resolveV2Config(raw = {}, systemDefaults = {}, context = {}) {
     edge,
     tunnels,
     subscription: {
+      addressVersion: raw.subscription?.addressVersion,
+      syncToken: text(raw.subscription?.syncToken, 128) || randomToken(),
+      manualAddresses: raw.subscription?.manualAddresses,
       hostname: raw.subscription?.hostname || defaults.deployment.hostname,
       namePrefix: raw.subscription?.namePrefix || defaults.deployment.namePrefix,
-      addressMode: defaults.deployment.addressMode,
+      addressMode: raw.subscription?.addressMode || defaults.deployment.addressMode,
       server: {
         enabled: serverEnabled,
         port: serverPort,
@@ -408,10 +412,12 @@ export function resolveV2Config(raw = {}, systemDefaults = {}, context = {}) {
 
 export function resolveBootstrapConfig(config, connectingAddress = '', detectedAddresses = {}) {
   const resolved = typeof structuredClone === 'function' ? structuredClone(config) : JSON.parse(JSON.stringify(config));
-  if (resolved.subscription?.hostname) return resolved;
+  const separated = resolved.subscription?.addressVersion === 2;
+  if (!separated && resolved.subscription?.hostname && !Object.values(resolved.subscription.resolvedAddresses || {}).some(Boolean)) return resolved;
   const fallback = text(connectingAddress, 253).replace(/^\[|\]$/g, '');
-  const ipv4 = text(detectedAddresses.ipv4 || (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(fallback) ? fallback : ''), 64);
-  const ipv6 = text(detectedAddresses.ipv6 || (fallback.includes(':') ? fallback : ''), 128);
+  const previous = resolved.subscription.resolvedAddresses || {};
+  const ipv4 = text(detectedAddresses.ipv4 || previous.ipv4 || (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(fallback) ? fallback : ''), 64);
+  const ipv6 = text(detectedAddresses.ipv6 || previous.ipv6 || (fallback.includes(':') ? fallback : ''), 128);
   const mode = resolved.subscription.addressMode || 'auto';
   if (mode === 'ipv4' && !ipv4) throw new Error('未检测到服务器公网 IPv4 地址');
   if (mode === 'ipv6' && !ipv6) throw new Error('未检测到服务器公网 IPv6 地址');
@@ -419,7 +425,7 @@ export function resolveBootstrapConfig(config, connectingAddress = '', detectedA
   if (mode === 'auto' && !ipv4 && !ipv6) throw new Error('无法自动确定服务器公网地址，请在生成器中填写公网地址');
   resolved.subscription.resolvedAddresses = { ipv4, ipv6 };
   const primary = mode === 'ipv6' ? ipv6 : (ipv4 || ipv6);
-  resolved.subscription.hostname = primary.includes(':') ? `[${primary}]` : primary;
+  if (!separated) resolved.subscription.hostname = primary.includes(':') ? `[${primary}]` : primary;
   if (mode === 'auto' && !ipv4 && ipv6) {
     for (const inbound of resolved.inbounds || []) {
       if (inbound.listen === '0.0.0.0') inbound.listen = '::';
@@ -680,6 +686,7 @@ export function normalizeV2Config(raw = {}) {
   }
   if (channel === 'pinned' && !text(raw.runtime?.version, 64)) throw new Error('Pinned 通道必须填写核心版本');
   const subscriptionHostname = text(raw.subscription?.hostname, 253);
+  const manualAddresses = normalizeManualAddresses(raw.subscription?.manualAddresses);
   if (subscriptionHostname && !validHostname(subscriptionHostname)) throw new Error('节点公网地址无效');
   const subscriptionServerEnabled = raw.subscription?.server?.enabled === true;
   const subscriptionServerPort = subscriptionServerEnabled ? port(raw.subscription?.server?.port, '订阅端口') : null;
@@ -690,8 +697,12 @@ export function normalizeV2Config(raw = {}) {
   const pushGeneration = subscriptionServerEnabled ? text(raw.subscription?.server?.pushGeneration, 64) : '';
   const pushEnabled = subscriptionServerEnabled && raw.subscription?.server?.pushEnabled !== false;
   const pushIntervalMinutes = normalizePushInterval(raw.subscription?.server?.pushIntervalMinutes);
-  const resolvedAddressMode = subscriptionHostname ? 'auto' : addressMode(raw.subscription?.addressMode);
-  const automaticListen = defaultInboundListen(subscriptionHostname ? 'auto' : resolvedAddressMode, subscriptionHostname);
+  const separated = raw.subscription?.addressVersion === 2;
+  const resolvedAddressMode = subscriptionHostname && !separated ? 'auto' : addressMode(raw.subscription?.addressMode);
+  if (resolvedAddressMode === 'manual' && !manualAddresses.ipv4 && !manualAddresses.ipv6) throw new Error('manual_address_required');
+  const automaticListen = separated
+    ? defaultInboundListen(resolvedAddressMode === 'manual' && manualAddresses.ipv6 ? 'dual' : resolvedAddressMode)
+    : defaultInboundListen(subscriptionHostname ? 'auto' : resolvedAddressMode, subscriptionHostname);
   inbounds.forEach((inbound, index) => {
     if (!text(raw.inbounds?.[index]?.listen, 64)) inbound.listen = automaticListen;
   });
@@ -731,7 +742,10 @@ export function normalizeV2Config(raw = {}) {
     },
     firewall: { enabled: raw.firewall?.enabled !== false }, warp, edge,
     subscription: {
+      ...(separated ? { addressVersion: 2 } : {}),
+      syncToken: text(raw.subscription?.syncToken, 128),
       hostname: subscriptionHostname,
+      manualAddresses,
       namePrefix: text(raw.subscription?.namePrefix || 'TSub', 80),
       addressMode: resolvedAddressMode,
       resolvedAddresses: raw.subscription?.resolvedAddresses || {},
@@ -764,6 +778,7 @@ function maskObject(value, key = '') {
 
 export function publicV2Config(config) {
   const masked = maskObject(config);
+  if (masked.subscription) delete masked.subscription.syncToken;
   masked.inbounds = (masked.inbounds || []).map((item, index) => {
     if (config.inbounds?.[index]?.outbound !== 'chain') return item;
     return { ...item, chain: publicChainSummary(config.inbounds[index].chain) };
@@ -943,9 +958,11 @@ function compileInboundNode(config, item, entry, edge = false) {
       return `ss://${userInfo}@${host}:${portValue}#${name}`;
     }
     if (item.protocol === 'naive') {
-      const naiveAuthority = item.tls.serverName || rawHost;
+      const separated = config.subscription.addressVersion === 2;
+      const naiveAuthority = separated ? rawHost : (item.tls.serverName || rawHost);
       const naiveHost = naiveAuthority.includes(':') ? `[${naiveAuthority}]` : naiveAuthority;
-      return `naive+https://${encodeURIComponent(item.credentials.username || 'tsub')}:${encodeURIComponent(item.credentials.password)}@${naiveHost}:${portValue}#${name}`;
+      const query = separated ? `?${new URLSearchParams({ sni: tlsServerName })}` : '';
+      return `naive+https://${encodeURIComponent(item.credentials.username || 'tsub')}:${encodeURIComponent(item.credentials.password)}@${naiveHost}:${portValue}${query}#${name}`;
     }
     if (item.protocol === 'socks5') return `socks5://${encodeURIComponent(item.credentials.username || 'tsub')}:${encodeURIComponent(item.credentials.password)}@${host}:${portValue}#${name}`;
     const query = new URLSearchParams();
@@ -991,12 +1008,13 @@ function compileInboundNode(config, item, entry, edge = false) {
 export function compileNodeUrls(config, options = {}) {
   const primary = config.subscription.hostname;
   const runtimeEdgeHostname = String(options.edgeHostname || config.edge?.hostname || '').trim().toLowerCase();
-  if (!primary && !runtimeEdgeHostname) return [];
   const mode = config.subscription.addressMode || 'auto';
-  const addresses = config.subscription.resolvedAddresses || {};
-  const hosts = mode === 'dual'
+  const separated = config.subscription.addressVersion === 2;
+  const addresses = separated && mode === 'manual' ? config.subscription.manualAddresses || {} : config.subscription.resolvedAddresses || {};
+  const selected = mode === 'ipv6' ? addresses.ipv6 : mode === 'ipv4' ? addresses.ipv4 : (addresses.ipv4 || addresses.ipv6);
+  const hosts = mode === 'dual' || (separated && mode === 'manual' && addresses.ipv4 && addresses.ipv6)
     ? [{ host: addresses.ipv4, suffix: '-IPv4' }, { host: addresses.ipv6, suffix: '-IPv6' }]
-    : [{ host: primary?.replace(/^\[|\]$/g, ''), suffix: '' }];
+    : [{ host: separated ? selected : primary?.replace(/^\[|\]$/g, ''), suffix: '' }];
   const endpoints = config.edge?.endpoints?.length
     ? config.edge.endpoints
     : (runtimeEdgeHostname ? [{ id: 'edge-hostname', label: '', address: runtimeEdgeHostname, port: null }] : []);

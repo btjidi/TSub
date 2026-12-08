@@ -141,7 +141,7 @@ while :; do
           fi
         else
           command_runtime=$(executor_runtime_path)
-          if TSUB_AGENT_RUNNING=true TSUB_CONFIG="$command_config" /bin/sh "$command_runtime" "$action" >>/var/lib/tsub/runtime.log 2>&1; then
+          if TSUB_SYNC_COMMAND="$command_id" TSUB_SYNC_LEASE="$lease_id" TSUB_SYNC_AGENT_TOKEN="$TOKEN" TSUB_SYNC_SOCKET="$SOCKET" TSUB_AGENT_RUNNING=true TSUB_CONFIG="$command_config" /bin/sh "$command_runtime" "$action" >>/var/lib/tsub/runtime.log 2>&1; then
             report "$command_id" "$lease_id" succeeded "$action" 'local command completed'
           else
             result=$?; report "$command_id" "$lease_id" failed "$action" "local command failed with exit $result"

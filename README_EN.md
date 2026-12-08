@@ -20,6 +20,8 @@ TSub is a subscription and proxy-node management platform for Cloudflare Pages o
 
 ## Core capabilities
 
+- Configure server integration addresses independently from manual protocol IPv4/IPv6 addresses; Sync Nodes refreshes detected addresses while preserving manual settings. See [address settings](docs/PROXY_DEPLOYMENT_EN.md#server-address-and-protocol-ip).
+
 - Manage HTTP sources, manual nodes, and shareable Profiles.
 - Produce Base64, Clash/Mihomo, sing-box, Surge, Loon, and Quantumult X output.
 - Build subscriptions with operator chains, rule templates, filtering, sorting, deduplication, and renaming.

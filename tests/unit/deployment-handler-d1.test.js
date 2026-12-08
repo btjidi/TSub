@@ -3,7 +3,7 @@
 import { Miniflare } from 'miniflare';
 import { describe, expect, it } from 'vitest';
 import {
-  handleDeployAgentCommandConfig, handleDeployAgentCommandEvents, handleDeployAgentPoll,
+  handleDeployAddressSync, handleDeployAgentCommandConfig, handleDeployAgentCommandEvents, handleDeployAgentPoll,
   handleDeployBootstrap, handleDeployEvents, handleDeployPush, handleDeploymentsRequest
 } from '../../functions/modules/deployment-handler.js';
 import { SettingsCache } from '../../functions/storage-adapter.js';
@@ -220,6 +220,33 @@ describe('TSub deployment handler with D1', { timeout: 60_000 }, () => {
         .bind(createdBody.data.deployment.id).first()).data);
       expect(agentSnapshot.nodes).toEqual(remoteNodeList);
       expect(agentSnapshot.source).toBe('tsub-deployment-agent');
+
+      const syncCommandResponse = await handleDeploymentsRequest(jsonRequest(`/deployments/${createdBody.data.deployment.id}/commands`, 'POST', {
+        action: 'list', delivery: 'agent'
+      }), env, `/deployments/${createdBody.data.deployment.id}/commands`);
+      expect(syncCommandResponse.status).toBe(202);
+      const syncPoll = await handleDeployAgentPoll(agentRequest('poll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), env);
+      const syncCommand = (await syncPoll.json()).data.command;
+      expect(syncCommand.action).toBe('list');
+      const syncRequest = (payload, lease = syncCommand.leaseId) => agentRequest('address-sync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TSub-Command': syncCommand.id, 'X-TSub-Lease': lease }, body: JSON.stringify(payload)
+      });
+      const syncInput = { configRevision: applied.configRevision, addresses: { ipv4: '8.8.4.4', ipv6: '2606:4700:4700::1111' } };
+      expect((await handleDeployAddressSync(syncRequest(syncInput, 'invalid'), env, applied.id)).status).toBe(409);
+      const syncResponse = await handleDeployAddressSync(syncRequest(syncInput), env, applied.id);
+      expect(syncResponse.status).toBe(200);
+      const syncTemplate = await syncResponse.text();
+      const syncedNodes = atob(syncTemplate.match(/^nodes_b64=(.*)$/m)[1]).trim().split('\n');
+      expect(syncedNodes.join('\n')).toContain('@8.8.4.4:');
+      expect(syncedNodes.join('\n')).toContain('@203.0.113.8:'); // CDN endpoint stays unchanged.
+      expect((await handleDeployAddressSync(syncRequest({ phase: 'commit', configRevision: applied.configRevision, syncId: syncTemplate.match(/^address_sync_id=(.*)$/m)[1], nodes: syncedNodes }), env, applied.id)).status).toBe(200);
+      const refreshedDeployment = JSON.parse((await database.prepare('SELECT data FROM deployments WHERE id = ?').bind(applied.id).first()).data);
+      expect(refreshedDeployment.resolvedAddresses.ipv4).toBe('8.8.4.4');
+      expect(refreshedDeployment.encryptedConfig).toEqual(applied.encryptedConfig);
+      expect((await handleDeployAgentCommandEvents(agentRequest(`commands/${syncCommand.id}/events`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TSub-Lease': syncCommand.leaseId },
+        body: JSON.stringify({ status: 'succeeded', stage: 'list', subscriptionReady: true, subscriptionNodes: syncedNodes, configRevision: applied.configRevision, serverAddress: '8.8.4.4' })
+      }), env, syncCommand.id)).status).toBe(200);
 
       const probeResponse = await handleDeploymentsRequest(jsonRequest(`/deployments/${createdBody.data.deployment.id}/edge-probes`, 'POST', {
         inboundId: remoteConfig.inbounds[0].id, endpointId: 'preferred-ip', configRevision: applied.configRevision, runner: 'auto'

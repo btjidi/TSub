@@ -21,6 +21,7 @@ import { transformBuiltinSubscriptionDetailed } from './subscription/transformer
 import { determineTargetFormat, isMetaCore } from './subscription/user-agent-utils.js';
 import { reconcileNodeSelection } from './utils/node-fingerprint.js';
 import { normalizeChainNodeUrl, publicChainSummary } from './deployment-chain.js';
+import { normalizeManualAddresses } from '../../shared/deployment-addresses.js';
 
 const LEGACY_DEPLOYMENTS_KEY = 'tsub_deployments_v1';
 const BOOTSTRAP_TOKEN_PREFIX = 'tsub_bootstrap_token_v2:';
@@ -228,7 +229,7 @@ function summarizeConfig(config) {
 
 function publicDeployment(deployment) {
   if (!deployment) return deployment;
-  const { encryptedConfig, pendingOperationId: _pendingOperationId, ...safe } = deployment;
+  const { encryptedConfig, pendingOperationId: _pendingOperationId, pendingAddressSync: _pendingAddressSync, ...safe } = deployment;
   if (safe.schemaVersion !== 2) return { ...safe, migrationRequired: true, status: 'draft' };
   const requiresTuicPin = safe.configSummary?.selfSigned
     && safe.configSummary?.protocols?.some(item => item.protocol === 'tuic');
@@ -377,12 +378,14 @@ function restoreDeploymentSecrets(requestConfig, sourceConfig, preserveMachineSe
   const sourceServer = sourceConfig.subscription?.server || {};
   if (missingSecret(next.subscription.server.token) && sourceServer.token) next.subscription.server.token = sourceServer.token;
   if (preserveMachineSecrets) {
+    next.subscription.syncToken = sourceConfig.subscription?.syncToken;
     if (sourceServer.pushToken) next.subscription.server.pushToken = sourceServer.pushToken;
     if (sourceServer.pushGeneration) next.subscription.server.pushGeneration = sourceServer.pushGeneration;
     next.subscription.server.traffic ||= {};
     if (sourceServer.traffic?.apiPort) next.subscription.server.traffic.apiPort = sourceServer.traffic.apiPort;
     if (sourceServer.traffic?.apiSecret) next.subscription.server.traffic.apiSecret = sourceServer.traffic.apiSecret;
   } else {
+    delete next.subscription.syncToken;
     delete next.subscription.server.pushToken;
     delete next.subscription.server.pushGeneration;
     if (next.subscription.server.traffic) {
@@ -822,16 +825,23 @@ function tuicCertificatePinStatus(config, nodeUrls) {
   return tuicNodes.length > 0 && tuicNodes.every(validTuicCertificatePin) ? 'ready' : 'missing';
 }
 
-async function replaceDeploymentNodes(storage, deployment, nodeUrls) {
+async function replaceDeploymentNodes(storage, deployment, nodeUrls, preserveAddressIdentity = false) {
   const current = typeof storage.getAllSubscriptions === 'function' ? await storage.getAllSubscriptions() : await readCollection(storage, 'tsub_subscriptions_v1');
   const existing = current.filter(item => item?.source?.kind === 'tsub-deployment' && item.source.deploymentId === deployment.id);
   const existingByUrl = new Map(existing.map(item => [item.url, item]));
   const others = current.filter(item => !(item?.source?.kind === 'tsub-deployment' && item.source.deploymentId === deployment.id));
   const timestamp = nowIso();
   const nodes = [];
+  const identity = url => `${url.match(/^([a-z0-9+]+):/i)?.[1] || ''}:${extractNodeName(url, '')}`;
+  const reusedIds = new Set();
   for (let index = 0; index < nodeUrls.length; index++) {
     const url = nodeUrls[index];
-    const previous = existingByUrl.get(url);
+    let previous = existingByUrl.get(url);
+    if (!previous && preserveAddressIdentity) {
+      const matches = existing.filter(item => !reusedIds.has(item.id) && identity(item.url) === identity(url));
+      if (matches.length === 1) previous = matches[0];
+    }
+    if (previous) reusedIds.add(previous.id);
     const protocol = url.match(/^([a-z0-9+]+):\/\//i)?.[1]?.toLowerCase() || 'node';
     nodes.push({
       ...(previous || {}), id: previous?.id || `tsub_${deployment.id}_${(await sha256(url)).slice(0, 16)}`,
@@ -966,7 +976,7 @@ async function upsertDeploymentSubscription(storage, deployment, config, nodeCou
     name: deployment.name,
     url: mirrorUrl,
     localUrl: `http://${formatHttpHost(host)}:${server.port}/cgi-bin/${server.token}`,
-    localUrls: [...new Set([detected.ipv4, detected.ipv6].filter(Boolean).map(address => `http://${formatHttpHost(address)}:${server.port}/cgi-bin/${server.token}`))],
+    localUrls: [...new Set((explicitSubscriptionAddress(config) ? [host] : [detected.ipv4, detected.ipv6]).filter(Boolean).map(address => `http://${formatHttpHost(address)}:${server.port}/cgi-bin/${server.token}`))],
     serverAddress: host,
     subscriptionPort: server.port,
     enabled: reenable ? true : previous?.enabled !== false,
@@ -1294,7 +1304,7 @@ export function compileBootstrapConfig(config, callbackToken, callbackUrl, deplo
   const detected = config.subscription.resolvedAddresses || {};
   const pushMode = config.subscription.server.pushAddressMode || 'auto';
   const pushRawAddress = pushMode === 'ipv6' ? detected.ipv6 : pushMode === 'ipv4' ? detected.ipv4 : (detected.ipv4 || detected.ipv6);
-  const pushServerAddress = pushRawAddress || config.subscription.hostname.replace(/^\[|\]$/g, '');
+  const pushServerAddress = explicitSubscriptionAddress(config) || pushRawAddress || config.subscription.hostname.replace(/^\[|\]$/g, '');
   const subscriptionMirrorUrl = config.subscription.server.enabled
     ? new URL(`/api/deploy/subscriptions/${deploymentId}/${config.subscription.server.token}`, controllerBase).toString()
     : '';
@@ -1310,10 +1320,13 @@ export function compileBootstrapConfig(config, callbackToken, callbackUrl, deplo
     `warp_provisioning=${config.warp.provisioning}`, `warp_terms_accepted=${config.warp.acceptedTerms}`, `edge_mode=${config.edge?.mode || 'disabled'}`,
     `certificate_mode=${config.certificate.mode}`, `certificate_email=${config.certificate.email}`, `certificate_domain=${certificateDomain}`, `certificate_api_token_b64=${base64Utf8(config.certificate.apiToken)}`, `reality_auto_ids=${realityAutoIds}`,
     `subscription_server_enabled=${config.subscription.server.enabled}`, `subscription_server_port=${config.subscription.server.port || ''}`,
-    `subscription_server_token_b64=${base64Utf8(config.subscription.server.token)}`, `subscription_hostname=${config.subscription.hostname}`,
+    `subscription_server_token_b64=${base64Utf8(config.subscription.server.token)}`, `subscription_hostname=${config.subscription.hostname || pushServerAddress}`,
+    `address_sync_url=${new URL(`/api/deploy/sync-addresses/${deploymentId}`, controllerBase).toString()}`,
+    `address_sync_token_b64=${base64Utf8(config.subscription.syncToken || '')}`,
     `subscription_address_mode=${config.subscription.addressMode || 'auto'}`, `push_address_mode=${config.subscription.server.pushAddressMode || 'auto'}`,
     `subscription_ipv4=${detected.ipv4 || ''}`, `subscription_ipv6=${detected.ipv6 || ''}`,
     `push_server_address=${pushServerAddress}`,
+    `server_address_explicit=${explicitSubscriptionAddress(config) ? 'true' : 'false'}`,
     `inbound_summary_b64=${base64Utf8(inboundSummary)}`, `subscription_mirror_url_b64=${base64Utf8(subscriptionMirrorUrl)}`,
     `push_enabled=${config.subscription.server.pushEnabled}`, `push_interval_minutes=${config.subscription.server.pushIntervalMinutes}`,
     `subscription_traffic_enabled=${config.subscription.server.traffic.enabled}`, `subscription_traffic_quota_bytes=${config.subscription.server.traffic.quotaBytes}`,
@@ -1609,7 +1622,7 @@ export async function handleDeployBootstrap(request, env) {
     const pushAddress = pushMode === 'ipv6' ? detected.ipv6 : pushMode === 'ipv4' ? detected.ipv4 : (detected.ipv4 || detected.ipv6);
     const detectedAutomatically = Boolean(detected.ipv4 || detected.ipv6);
     if (config.subscription.server.pushEnabled && detectedAutomatically && pushMode !== 'auto' && !pushAddress) throw new Error(`未检测到主动推送所需的 ${pushMode === 'ipv6' ? 'IPv6' : 'IPv4'} 地址`);
-    config.subscription.server.pushServerAddress = pushAddress || config.subscription.hostname.replace(/^\[|\]$/g, '');
+    config.subscription.server.pushServerAddress = explicitSubscriptionAddress(config) || pushAddress || config.subscription.hostname.replace(/^\[|\]$/g, '');
   }
   catch (error) { return createErrorResponse(error.message || 'Unable to resolve deployment configuration', /公网地址|未检测到|IPv4\+IPv6/.test(error.message || '') ? 400 : 500); }
   const currentAuth = await refreshOperationState(auth);
@@ -1617,7 +1630,7 @@ export async function handleDeployBootstrap(request, env) {
   auth.operation.status = 'running'; auth.operation.bootstrapAt = nowIso();
   auth.operation.expiresAt = new Date(Date.now() + CALLBACK_TTL_MS).toISOString(); auth.operation.updatedAt = auth.operation.bootstrapAt;
   auth.deployment.status = 'running'; auth.deployment.updatedAt = auth.operation.updatedAt;
-  auth.deployment.resolvedAddresses = explicitSubscriptionAddress(config) ? {} : (config.subscription.resolvedAddresses || {});
+  auth.deployment.resolvedAddresses = config.subscription.resolvedAddresses || {};
   applyDeploymentAddressState(auth.deployment, config, config.subscription.server.pushServerAddress || '');
   let agentToken = auth.tokenRecord.agentToken || '';
   if (!agentToken && ['apply', 'update', 'reinstall', 'repair'].includes(auth.operation.action)) {
@@ -1652,7 +1665,7 @@ export async function handleCloudflareEdgePermissionCheck(request) {
 
 function resolveQuickTunnelNodeConfig(config, deployment) {
   const requiresDirectAddress = config.inbounds.some(inbound => inbound.edgeMode !== 'only');
-  if (!requiresDirectAddress || config.subscription.hostname) return config;
+  if (!requiresDirectAddress || (config.subscription.addressVersion !== 2 && config.subscription.hostname)) return config;
   const detectedAddresses = {
     ...(config.subscription.resolvedAddresses || {}),
     ...(deployment.resolvedAddresses || {})
@@ -1831,6 +1844,7 @@ function normalizedServerAddress(value) {
 }
 
 function explicitSubscriptionAddress(config) {
+  if (config?.subscription?.addressVersion === 2) return normalizedServerAddress(config.subscription.hostname);
   const detected = config?.subscription?.resolvedAddresses || {};
   if (detected.ipv4 || detected.ipv6) return '';
   return normalizedServerAddress(config?.subscription?.hostname);
@@ -1840,7 +1854,7 @@ function applyDeploymentAddressState(deployment, config, reportedAddress = '') {
   const explicitAddress = explicitSubscriptionAddress(config);
   if (explicitAddress) {
     deployment.resolvedHostname = explicitAddress;
-    deployment.resolvedAddresses = {};
+    if (config?.subscription?.addressVersion !== 2) deployment.resolvedAddresses = {};
     deployment.pushServerAddress = explicitAddress;
     return explicitAddress;
   }
@@ -2012,6 +2026,73 @@ async function updateStoredSubscription(storage, item) {
   }
 }
 
+// Only address-dependent templates are returned; core settings and credentials stay unchanged.
+export async function handleDeployAddressSync(request, env, deploymentId) {
+  if (request.method !== 'POST') return createErrorResponse('Method Not Allowed', 405);
+  const storage = await getStorage(env);
+  const deployment = await findDeployment(storage, deploymentId);
+  if (!deployment || deployment.status === 'offline') return createErrorResponse('Deployment unavailable', 404);
+  let config;
+  try { config = await decryptDeploymentConfig(deployment.encryptedConfig, env); }
+  catch { return createErrorResponse('Unable to read deployment configuration', 503); }
+  const commandId = request.headers.get('X-TSub-Command');
+  if (commandId) {
+    const auth = await authorizeAgentCommand(request, env, storage, commandId);
+    if (auth.error) return agentError(auth.error);
+    if (auth.agent.deployment_id !== deploymentId || auth.command.action !== 'list') return createErrorResponse('Forbidden', 403);
+  } else {
+    const token = parseBearer(request);
+    if (!token || !config.subscription.syncToken || await sha256(token) !== await sha256(config.subscription.syncToken)) return createErrorResponse('Unauthorized', 401);
+  }
+  let payload;
+  try { payload = await readJsonWithLimit(request, MAX_CALLBACK_BYTES); }
+  catch { return createErrorResponse('Invalid address report', 400); }
+  if (Number(payload.configRevision) !== Number(deployment.configRevision || 1)) return createErrorResponse('Configuration changed; update the Runtime configuration first', 409);
+  if (payload.phase === 'commit') {
+    const pending = deployment.pendingAddressSync;
+    if (!pending || payload.syncId !== pending.id || pending.configRevision !== Number(deployment.configRevision || 1)) return createErrorResponse('Address synchronization expired; retry', 409);
+    const nodes = normalizeCallbackNodes(payload.nodes);
+    if (!nodes.accepted.length || nodes.rejected.length) return createErrorResponse('Invalid node snapshot', 400);
+    const resolved = resolveBootstrapConfig(config, '', pending.addresses);
+    deployment.resolvedAddresses = pending.addresses;
+    if (resolved.subscription.server.enabled) {
+      await commitDeploymentSubscriptionSnapshot(storage, deployment, resolved, nodes.accepted, request.url, 'tsub-deployment-address-sync');
+    } else {
+      applyDeploymentAddressState(deployment, resolved);
+      deployment.nodeCount = (await replaceDeploymentNodes(storage, deployment, nodes.accepted, true)).length;
+      await invalidateDeploymentOutputCaches(storage, deployment, `tsub_airport_${deployment.id}`);
+    }
+    delete deployment.pendingAddressSync;
+    deployment.lastSyncAt = nowIso();
+    await writeDeployment(storage, deployment);
+    return createJsonResponse({ success: true });
+  }
+  let detected;
+  try {
+    detected = normalizeManualAddresses(payload.addresses);
+    for (const family of ['ipv4', 'ipv6']) {
+      if (detected[family] && !isPublicProbeAddress(detected[family], family)) throw new Error();
+    }
+  } catch { return createErrorResponse('Invalid detected public address', 400); }
+  const merged = { ...(config.subscription.resolvedAddresses || {}), ...(deployment.resolvedAddresses || {}) };
+  for (const family of ['ipv4', 'ipv6']) if (detected[family]) merged[family] = detected[family];
+  let resolved;
+  try { resolved = resolveBootstrapConfig(config, '', merged); }
+  catch { return createJsonResponse({ success: false, code: 'address_probe_failed', error: 'Required public address unavailable; previous nodes were preserved' }, 409); }
+  try {
+    const host = explicitSubscriptionAddress(config) || merged.ipv4 || merged.ipv6;
+    if (!host || !compileNodeUrls(resolved).length) throw new Error();
+    const settings = await storage.get(KV_KEY_SETTINGS).catch(() => ({})) || {};
+    const compiled = compileBootstrapConfig(resolved, '', '', deploymentId, env, '', 'remote', settings.publicUrl || env.TSUB_PUBLIC_URL || request.url, deployment.configRevision || 1);
+    const allowed = /^(?:nodes_b64|node_details_b64|subscription_hostname|subscription_ipv4|subscription_ipv6|push_server_address|server_address_explicit)=/;
+    const template = compiled.split('\n').filter(line => allowed.test(line)).join('\n');
+    const syncId = randomId('sync');
+    deployment.pendingAddressSync = { id: syncId, addresses: merged, configRevision: Number(deployment.configRevision || 1) };
+    await writeDeployment(storage, deployment);
+    return new Response(template + '\naddress_sync_id=' + syncId + '\naddress_sync_warning=' + (!detected.ipv4 || !detected.ipv6 ? 'address_probe_partial' : '') + '\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  } catch { return createJsonResponse({ success: false, code: 'address_sync_generation_failed', error: 'Unable to generate nodes with the available addresses; previous nodes were preserved' }, 409); }
+}
+
 export async function handleDeployPush(request, env, deploymentId) {
   if (request.method !== 'POST') return createErrorResponse('Method Not Allowed', 405);
   const length = Number(request.headers.get('Content-Length') || 0);
@@ -2101,7 +2182,7 @@ export async function handleDeployPush(request, env, deploymentId) {
   const localAddress = serverAddress.includes(':') && !serverAddress.startsWith('[') ? `[${serverAddress}]` : serverAddress;
   source.localUrl = `http://${localAddress}:${server.port}/cgi-bin/${server.token}`;
   const detectedAddresses = deployment.resolvedAddresses || {};
-  source.localUrls = [...new Set([detectedAddresses.ipv4, detectedAddresses.ipv6].filter(Boolean).map(address => `http://${address.includes(':') ? `[${address}]` : address}:${server.port}/cgi-bin/${server.token}`))];
+  source.localUrls = [...new Set((explicitAddress ? [explicitAddress] : [detectedAddresses.ipv4, detectedAddresses.ipv6]).filter(Boolean).map(address => `http://${address.includes(':') ? `[${address}]` : address}:${server.port}/cgi-bin/${server.token}`))];
   source.pushCount = pushCount;
   source.pushHistory = pushHistory;
   deployment.nodeCount = nodes.accepted.length;

@@ -246,7 +246,7 @@ control_menu() {
       5) control_agent_repair ;;
       6) control_agent_heartbeat_test ;;
       7) tunnel_refresh_quick && i18n_print '临时隧道已刷新。' 'Quick Tunnel refreshed.' || i18n_print '临时隧道刷新失败，请查看日志。' 'Quick Tunnel refresh failed; check the log.' ;;
-      8) export_nodes && push_snapshot && i18n_print '节点已同步并主动推送。' 'Nodes synchronized and pushed.' || i18n_print '节点同步或主动推送失败，请查看日志。' 'Node synchronization or push failed; check the log.' ;;
+      8) (acquire_runtime_operation_lock list; trap 'release_runtime_operation_lock' EXIT HUP INT TERM; sync_node_addresses) && i18n_print '节点已同步并主动推送。' 'Nodes synchronized and pushed.' || i18n_print '节点同步或主动推送失败，请查看日志。' 'Node synchronization or push failed; check the log.' ;;
       9) control_maintenance_menu ;;
       10)
         control_confirm_word '卸载将停止代理并清理 TSub 管理的服务、规则和控制命令。输入 UNINSTALL 确认：' 'Uninstalling stops the proxy and removes TSub-managed services, rules, and control commands. Enter UNINSTALL to confirm: ' UNINSTALL || { i18n_print '已取消卸载。' 'Uninstall canceled.'; continue; }

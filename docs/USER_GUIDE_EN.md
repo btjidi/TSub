@@ -4,6 +4,8 @@
 
 ## Navigation
 
+Select Manual IP under Protocol and Subscription IP in the deployment generator to enter IPv4 and/or IPv6. Both generate dual-stack direct nodes. Public Node Address independently controls server integration and local subscription access. Sync Nodes refreshes detected server addresses without overwriting manual IPs. Existing servers need a Runtime and configuration update. See [Proxy Deployment](PROXY_DEPLOYMENT_EN.md#server-address-and-protocol-ip).
+
 - **Dashboard** shows source, node, Profile, traffic, and recent status summaries.
 - **Subscription Management** manages HTTP sources, active-push sources, and installation snapshots.
 - **Node Management** manages individual share links, groups, latency, and batch actions.

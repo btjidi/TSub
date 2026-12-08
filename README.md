@@ -18,6 +18,8 @@ TSub 是可部署在 Cloudflare Pages 或自有服务器上的订阅与代理节
 
 ## 核心能力
 
+- 代理部署支持独立设置服务端对接地址和手动协议 IPv4/IPv6；同步节点刷新探测地址并保留手动设置，详见[地址设置](docs/PROXY_DEPLOYMENT.md#服务端地址与协议-ip)。
+
 - 管理 HTTP 订阅源、手动节点和可公开分享的 Profile。
 - 输出 Base64、Clash/Mihomo、sing-box、Surge、Loon、Quantumult X 等格式。
 - 使用操作符链、规则模板、节点筛选、排序、去重和名称处理构建订阅。

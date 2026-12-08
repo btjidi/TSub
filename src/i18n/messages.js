@@ -406,10 +406,11 @@ export const messages = {
         interval: '推送周期', pushAddressMode: '主动推送 IP', minutes: '{minutes} 分钟', pushHint: '每 {minutes} 分钟主动推送节点和流量快照；端口统计不重复计算代理核心访问目标网站的流量。',
         snapshotHint: '主动推送关闭时，仅在安装成功后保存一次节点快照。'
       },
+      addressSync: { manualTitle: '手动 IP', manualHint: '至少填写一项，两项都填写时生成双栈节点。仅影响直连节点，不修改服务端对接地址。', legacyHint: '此旧配置使用域名生成节点，暂时保留原行为；选择新的 IP 模式后启用独立地址设置。', manual_ipv4_invalid: '请输入有效 IPv4，不接受域名、URL 或端口。', manual_ipv6_invalid: '请输入有效 IPv6，不接受域名、URL 或端口。', manual_address_required: '手动 IP 至少填写 IPv4 或 IPv6。' },
       runtime: { title: '资源与 Agent', subtitle: '配置服务器资源探测、核心更新通道和 Agent 连接频率。' },
       help: {
-        hostname: '留空时由服务器回连主控探测公网地址；填写域名或 IP 后优先使用该地址生成节点。',
-        addressMode: '控制自动探测时协议节点和服务器订阅使用 IPv4、IPv6 或双栈；填写节点公网地址后此项不生效。',
+        hostname: '用于服务端对接和服务器本地订阅访问，可填写域名或 IP；留空时自动探测。与协议节点地址独立，不改变 Agent 回连主控地址。',
+        addressMode: '控制订阅内容中直连节点的连接地址；选择手动 IP 后填写 IPv4、IPv6，与节点公网地址独立。',
         resourceTier: '决定安装前的资源预算和可启用组件；自动探测会根据服务器可用内存选择合适档位。',
         resourceTierDetails: '自动探测按 cgroup 上限选择档位。cgroup 上限：{limit}；当前 RSS：{rss}；核心预计占用：{core}；cloudflared 预计占用：{cloudflared}。',
         coreChannel: '稳定通道使用主控清单中的固定版本；最新通道跟随上游；固定通道必须填写核心版本。',
@@ -2003,10 +2004,11 @@ export const messages = {
         interval: 'Push Interval', pushAddressMode: 'Active Push IP', minutes: '{minutes} minutes', pushHint: 'Push nodes and traffic every {minutes} minutes. Port counters do not double-count traffic from the proxy core to destination sites.',
         snapshotHint: 'When active push is disabled, one node snapshot is saved after a successful installation.'
       },
+      addressSync: { manualTitle: 'Manual IP', manualHint: 'Enter at least one address. Both addresses generate dual-stack nodes. Only direct nodes change; the server connection address stays unchanged.', legacyHint: 'This legacy configuration uses a hostname for nodes. Its behavior is preserved until you select a new IP mode.', manual_ipv4_invalid: 'Enter a valid IPv4 address without a domain, URL, or port.', manual_ipv6_invalid: 'Enter a valid IPv6 address without a domain, URL, or port.', manual_address_required: 'Enter at least one manual IPv4 or IPv6 address.' },
       runtime: { title: 'Resources and Agent', subtitle: 'Configure server resource detection, core update channel, and Agent connection interval.' },
       help: {
-        hostname: 'When empty, the server reports its detected public address. A hostname or IP entered here takes priority when nodes are generated.',
-        addressMode: 'Controls whether auto-detected protocol and server-subscription addresses use IPv4, IPv6, or both. It is ignored when a public node address is entered.',
+        hostname: 'Server connection and local subscription address. Enter a domain or IP, or leave empty for detection. Independent of node addresses and the Agent controller URL.',
+        addressMode: 'Select the connection addresses of direct nodes in subscriptions. Manual IP reveals IPv4 and IPv6 inputs, independent of the server connection address.',
         resourceTier: 'Sets the installation resource budget and available components. Auto detection selects a tier from the server\'s available memory.',
         resourceTierDetails: 'Auto detection uses the cgroup limit. cgroup limit: {limit}; current RSS: {rss}; estimated core RSS: {core}; estimated cloudflared RSS: {cloudflared}.',
         coreChannel: 'Stable uses the pinned controller manifest, Latest follows upstream releases, and Pinned requires an explicit core version.',

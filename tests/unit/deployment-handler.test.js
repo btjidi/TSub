@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deploymentConstants, handleDeployAddressProbe, handleDeployBootstrap, handleDeployEvents, handleDeployPrepare, handleDeployPush, handleDeployQuickTunnelCallback, handleDeployRunScript, handleDeploySubscription, handleDeploymentDefaultsRequest, handleDeploymentsRequest, normalizeDeploymentClientNodeUrl } from '../../functions/modules/deployment-handler.js';
 import { decryptDeploymentConfig, encryptDeploymentConfig } from '../../functions/modules/deployment-crypto.js';
+import { handleDeployAddressSync } from '../../functions/modules/deployment-handler.js';
 
 function createKv(initial = {}) {
   const values = new Map(Object.entries(initial).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]));
@@ -64,6 +65,76 @@ async function createAndBootstrap(env, inputConfig = config()) {
 
 describe('TSub V2 deployment handler', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('refreshes detected addresses with a scoped token while preserving manual nodes and server identity', async () => {
+    const env = createEnv();
+    const setup = await createAndBootstrap(env, config({ subscription: {
+      addressVersion: 2, addressMode: 'manual', hostname: 'manage.example.com', manualAddresses: { ipv4: '203.0.113.10' }, server: { enabled: false }
+    } }));
+    expect(setup.bootstrap.status).toBe(200);
+    const id = setup.body.data.deployment.id;
+    const token = atob(configValue(setup.script, 'address_sync_token_b64'));
+    expect(token).not.toBe('');
+    const request = (payload, credential = token) => new Request('https://tsub.example/api/deploy/sync-addresses/' + id, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + credential, 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    const payload = { configRevision: 1, addresses: { ipv4: '8.8.4.4', ipv6: '2606:4700:4700::1111' } };
+    expect((await handleDeployAddressSync(request(payload, 'wrong'), env, id)).status).toBe(401);
+    expect((await handleDeployAddressSync(request({ ...payload, configRevision: 0 }), env, id)).status).toBe(409);
+    expect((await handleDeployAddressSync(request({ ...payload, addresses: { ipv4: '127.0.0.1' } }), env, id)).status).toBe(400);
+    const response = await handleDeployAddressSync(request(payload), env, id);
+    expect(response.status).toBe(200);
+    const template = await response.text();
+    expect(configValue(template, 'subscription_hostname')).toBe('manage.example.com');
+    expect(configValue(template, 'push_server_address')).toBe('manage.example.com');
+    expect(configValue(template, 'subscription_ipv4')).toBe('8.8.4.4');
+    const nodes = atob(configValue(template, 'nodes_b64')).split('\n').filter(Boolean);
+    expect(nodes[0]).toContain('@203.0.113.10:443');
+    expect(template).not.toContain('agent_token_b64');
+    expect(template).not.toContain('config_b64');
+    expect((await handleDeployAddressSync(request({ phase: 'commit', configRevision: 1, syncId: configValue(template, 'address_sync_id'), nodes }), env, id)).status).toBe(200);
+    expect(env.TSUB_KV.dump('tsub_subscriptions_v1').some(item => item.id === `tsub_airport_${id}`)).toBe(false);
+    expect(env.TSUB_KV.dump('tsub_subscriptions_v1').some(item => item.source?.deploymentId === id)).toBe(true);
+    const retry = await handleDeployAddressSync(request({ configRevision: 1, addresses: {} }), env, id);
+    expect(configValue(await retry.text(), 'subscription_ipv6')).toBe('2606:4700:4700::1111');
+    const publicTemplate = await handleDeploymentsRequest(jsonRequest('/deployments/' + id + '/template', 'GET'), env, '/deployments/' + id + '/template');
+    expect(JSON.stringify(await publicTemplate.json())).not.toContain(token);
+  });
+
+  it('keeps old nodes on incomplete probes and uses detected addresses independently of the local subscription host', async () => {
+    const env = createEnv();
+    const setup = await createAndBootstrap(env, config({ subscription: {
+      addressVersion: 2, addressMode: 'manual', hostname: 'manage.example.com', manualAddresses: { ipv4: '203.0.113.10' },
+      server: { enabled: true, port: 8080 }
+    } }));
+    const id = setup.body.data.deployment.id;
+    const token = atob(configValue(setup.script, 'address_sync_token_b64'));
+    const request = payload => new Request('https://tsub.example/api/deploy/sync-addresses/' + id, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    const stored = env.TSUB_KV.dump('tsub_deployments_v2')[0];
+    const saved = await decryptDeploymentConfig(stored.encryptedConfig, env);
+    saved.subscription.addressMode = 'dual';
+    stored.encryptedConfig = await encryptDeploymentConfig(saved, env);
+    stored.resolvedAddresses = {};
+    await env.TSUB_KV.put('tsub_deployments_v2', JSON.stringify([stored]));
+    const incomplete = await handleDeployAddressSync(request({ configRevision: 1, addresses: { ipv4: '8.8.4.4' } }), env, id);
+    expect(incomplete.status).toBe(409);
+    expect((await incomplete.json()).code).toBe('address_probe_failed');
+    expect(env.TSUB_KV.dump('tsub_deployments_v2')[0].resolvedAddresses).toEqual({});
+    const response = await handleDeployAddressSync(request({ configRevision: 1, addresses: { ipv4: '8.8.4.4', ipv6: '2606:4700:4700::1111' } }), env, id);
+    const template = await response.text();
+    const nodes = atob(configValue(template, 'nodes_b64')).trim().split('\n');
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]).toContain('@8.8.4.4:');
+    expect(nodes[1]).toContain('@[2606:4700:4700::1111]:');
+    expect((await handleDeployAddressSync(request({ phase: 'commit', configRevision: 1, syncId: 'wrong', nodes }), env, id)).status).toBe(409);
+    expect((await handleDeployAddressSync(request({ phase: 'commit', configRevision: 1, syncId: configValue(template, 'address_sync_id'), nodes }), env, id)).status).toBe(200);
+    const source = env.TSUB_KV.dump('tsub_subscriptions_v1').find(item => item.id === `tsub_airport_${id}`);
+    expect(source.localUrl).toContain('http://manage.example.com:8080/');
+    expect(source.localUrls).toEqual([source.localUrl]);
+    expect(env.TSUB_KV.dump(`node_cache_subscription_${source.id}`).nodes).toEqual(nodes);
+  });
 
   it('detects and persists the managed Tunnel zone while ignoring a submitted Zone ID', async () => {
     const env = createEnv();

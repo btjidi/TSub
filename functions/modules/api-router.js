@@ -111,6 +111,11 @@ export async function handleApiRequest(request, env, context = null) {
         return handleDeployCallback(request, env);
     }
 
+    const syncAddressMatch = path.match(/^\/deploy\/sync-addresses\/([^/]+)$/);
+    if (syncAddressMatch) {
+      const { handleDeployAddressSync } = await import('./deployment-handler.js');
+      return handleDeployAddressSync(request, env, decodeURIComponent(syncAddressMatch[1]));
+    }
     const pushMatch = path.match(/^\/deploy\/push\/([^/]+)$/);
     if (pushMatch) return handleDeployPush(request, env, decodeURIComponent(pushMatch[1]));
 

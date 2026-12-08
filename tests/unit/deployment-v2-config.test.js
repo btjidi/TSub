@@ -11,6 +11,54 @@ const inbound = (overrides = {}) => ({
 });
 
 describe('schemaVersion 2 compiler', () => {
+  it.each(['vless', 'vmess', 'trojan', 'hysteria2', 'tuic', 'anytls', 'shadowsocks', 'socks5', 'naive'])('publishes manual IPv6 consistently for %s', protocol => {
+    const config = resolveV2Config({ inbounds: [{ protocol, port: 51231, tls: { certificatePath: '/cert.pem', keyPath: '/key.pem' } }], certificate: { mode: 'existing' }, subscription: {
+      addressVersion: 2, addressMode: 'manual', hostname: 'manage.example.com', manualAddresses: { ipv6: '[2001:db8::10]' }
+    } });
+    const nodes = compileNodeUrls(resolveBootstrapConfig(config, '', { ipv4: '198.51.100.20' }));
+    expect(nodes).toHaveLength(1);
+    if (protocol === 'vmess') expect(JSON.parse(atob(nodes[0].slice(8))).add).toBe('2001:db8::10');
+    else expect(nodes[0]).toContain('@[2001:db8::10]:51231');
+    expect(nodes[0]).not.toContain('manage.example.com');
+  });
+  it('separates server and manual node addresses without mixing detected IPs', () => {
+    const config = resolveV2Config({ inbounds: [{ protocol: 'vless', port: 443 }], subscription: {
+      addressVersion: 2, hostname: 'manage.example.com', addressMode: 'manual',
+      manualAddresses: { ipv4: '203.0.113.10', ipv6: '[2001:db8::10]' }
+    } });
+    const resolved = resolveBootstrapConfig(config, '', { ipv4: '198.51.100.20', ipv6: '2001:db8::20' });
+    expect(resolved.subscription.hostname).toBe('manage.example.com');
+    expect(resolved.subscription.resolvedAddresses).toEqual({ ipv4: '198.51.100.20', ipv6: '2001:db8::20' });
+    expect(compileNodeUrls(resolved).join('\n')).toContain('@203.0.113.10:443');
+    expect(compileNodeUrls(resolved).join('\n')).toContain('@[2001:db8::10]:443');
+    expect(compileNodeUrls(resolved).join('\n')).not.toContain('manage.example.com');
+    expect(compileCoreConfig(resolved).inbounds[0].listen).toBe('::');
+    expect(publicV2Config(resolved).subscription).not.toHaveProperty('syncToken');
+    const refreshed = resolveBootstrapConfig(resolved, '', { ipv4: '198.51.100.30' });
+    expect(refreshed.subscription.resolvedAddresses.ipv6).toBe('2001:db8::20');
+    expect(compileNodeUrls(refreshed)).toEqual(compileNodeUrls(resolved));
+  });
+
+  it.each(['auto', 'ipv4', 'ipv6', 'dual'])('uses detected protocol addresses in %s mode even with a server hostname', mode => {
+    const config = resolveV2Config({ inbounds: [{ protocol: 'vless', port: 443 }], subscription: {
+      addressVersion: 2, addressMode: mode, hostname: 'manage.example.com', manualAddresses: { ipv4: '203.0.113.10' }
+    } });
+    const resolved = resolveBootstrapConfig(config, '', { ipv4: '198.51.100.20', ipv6: '2001:db8::20' });
+    const nodes = compileNodeUrls(resolved);
+    expect(nodes).toHaveLength(mode === 'dual' ? 2 : 1);
+    expect(nodes.join('\n')).not.toContain('203.0.113.10');
+    expect(nodes[0]).toContain(mode === 'ipv6' ? '@[2001:db8::20]:443' : '@198.51.100.20:443');
+  });
+
+  it('validates manual IPs and does not fill a missing manual address family', () => {
+    const make = manualAddresses => resolveV2Config({ inbounds: [{ protocol: 'vless', port: 443 }], subscription: { addressVersion: 2, addressMode: 'manual', manualAddresses } });
+    expect(() => make({})).toThrow('manual_address_required');
+    for (const ipv4 of ['256.0.0.1', 'https://1.2.3.4', '1.2.3.4:443', 'node.example', '01.2.3.4']) expect(() => make({ ipv4 })).toThrow('manual_ipv4_invalid');
+    for (const ipv6 of ['2001:::1', '[2001:db8::1]:443', 'https://[::1]']) expect(() => make({ ipv6 })).toThrow('manual_ipv6_invalid');
+    const resolved = resolveBootstrapConfig(make({ ipv6: '[2001:db8::1]' }), '', { ipv4: '198.51.100.20' });
+    expect(compileNodeUrls(resolved)).toHaveLength(1);
+    expect(compileNodeUrls(resolved)[0]).toContain('@[2001:db8::1]:443');
+  });
   it('enables VPS subscriptions and traffic in built-in deployment defaults', () => {
     const defaults = publicDeploymentDefaults({});
     expect(defaults.subscriptionServer).toMatchObject({ enabled: true, trafficEnabled: true, pushEnabled: true, pushIntervalMinutes: 15 });
